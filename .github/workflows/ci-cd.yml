@@ -1,0 +1,65 @@
+name: ProjectFlow CI/CD
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  backend-test:
+    name: Backend Test & Package (Java 17)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projectflow-backend
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+          cache: maven
+      - name: Run unit & integration tests
+        run: mvn -B test
+      - name: Package JAR
+        run: mvn -B package -DskipTests
+      - name: Upload JAR artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: projectflow-backend-jar
+          path: projectflow-backend/target/*.jar
+
+  frontend-test:
+    name: Frontend Test & Build (Node 22)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projectflow-frontend
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: projectflow-frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Run component tests
+        run: npm test
+      - name: Build production bundle
+        run: npm run build
+
+  docker-build:
+    name: Verify Docker Images
+    needs: [backend-test, frontend-test]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build backend image
+        run: docker build -t projectflow-backend:latest ./projectflow-backend
+      - name: Build frontend image
+        run: docker build -t projectflow-frontend:latest ./projectflow-frontend
