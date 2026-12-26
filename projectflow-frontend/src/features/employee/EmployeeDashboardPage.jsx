@@ -4,6 +4,7 @@ import { employeeApi } from '../../api/services';
 import { useOrg } from '../../context/OrgContext';
 import { extractErrorMessage } from '../../api/axiosClient';
 import { LoadingSpinner } from '../../components/UiBits';
+import ProfileAccountSettings from '../../components/profile/ProfileAccountSettings';
 import EmployeeOverviewSection from './EmployeeOverviewSection';
 import EmployeeOrganizationsSection from './EmployeeOrganizationsSection';
 import { MyProjectsSection, MyTasksSection } from './EmployeeProjectsTasksSections';
@@ -11,7 +12,6 @@ import {
   FilesDocumentsSection,
   MyDeadlinesSection,
   MyPerformanceSection,
-  MyProfileSection,
   TaskCalendarSection,
 } from './EmployeeWorkspaceSections';
 
@@ -24,7 +24,7 @@ const TABS = [
   { key: 'deadlines', label: 'My Deadlines', icon: 'bi-clock-history' },
   { key: 'files', label: 'Files & Documents', icon: 'bi-paperclip' },
   { key: 'performance', label: 'My Performance', icon: 'bi-graph-up-arrow' },
-  { key: 'profile', label: 'My Profile', icon: 'bi-person-badge' },
+  { key: 'profile', label: 'Profile & Settings', icon: 'bi-person-badge' },
 ];
 
 export default function EmployeeDashboardPage() {
@@ -240,7 +240,7 @@ export default function EmployeeDashboardPage() {
         <MyPerformanceSection performance={performance} />
       )}
       {activeTab === 'profile' && (
-        <MyProfileSection profile={profile} onSaved={(updated) => setProfile(updated)} />
+        <ProfileAccountSettings embedded onProfileUpdated={(updated) => setProfile(updated)} />
       )}
     </div>
   );

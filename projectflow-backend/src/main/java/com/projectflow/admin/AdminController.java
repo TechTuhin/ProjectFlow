@@ -12,12 +12,18 @@ import jakarta.servlet.http.HttpServletRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.Resource;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 @RestController
 @RequiredArgsConstructor
@@ -79,6 +85,14 @@ public class AdminController {
         return ApiResponse.ok("User updated", adminService.updateUserStatus(userId, request.isActive(), request.getRole()));
     }
 
+    @DeleteMapping("/admin/super/users/{userId}")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @Operation(summary = "Permanently delete a registered non-Super-Admin user account from the portal")
+    public ApiResponse<Void> deleteUser(@PathVariable UUID userId) {
+        superAdminService.deleteUser(userId);
+        return ApiResponse.message("User deleted from ProjectFlow");
+    }
+
     @GetMapping("/admin/super/organizations")
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     @Operation(summary = "List all organizations")
@@ -105,6 +119,18 @@ public class AdminController {
     @Operation(summary = "Get safe user account profile and organization memberships (no credentials/secrets)")
     public ApiResponse<SafeUserDetailResponse> getUserDetail(@PathVariable UUID userId) {
         return ApiResponse.ok(superAdminService.getUserDetail(userId));
+    }
+
+    @GetMapping("/admin/super/users/{userId}/photo")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @Operation(summary = "Stream a user's uploaded profile photo for Super Admin inspection")
+    public ResponseEntity<Resource> getUserPhoto(@PathVariable UUID userId) {
+        UserPhotoPayload photo = superAdminService.getUserPhoto(userId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(photo.contentType()))
+                .cacheControl(CacheControl.maxAge(5, TimeUnit.MINUTES).cachePrivate())
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
+                .body(photo.resource());
     }
 
     @GetMapping("/admin/super/organization-requests")

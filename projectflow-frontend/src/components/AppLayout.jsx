@@ -3,7 +3,8 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { useAuth } from '../context/AuthContext';
 import { useOrg } from '../context/OrgContext';
 import { useTheme } from '../context/ThemeContext';
-import { projectApi } from '../api/services';
+import { projectApi, systemApi } from '../api/services';
+import MaintenancePage from '../pages/MaintenancePage';
 
 function SidebarGroup({ label, isExpanded, isOpen, onToggle, children }) {
   return (
@@ -43,23 +44,26 @@ export default function AppLayout() {
   });
   const [recentProjects, setRecentProjects] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [maintenanceState, setMaintenanceState] = useState({ maintenanceMode: false, supportEmail: '', message: '' });
   const closeTimerRef = useRef(null);
   const navigate = useNavigate();
   const location = useLocation();
 
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
-  const effectiveOrgRole = activeOrg?.myRole || user?.role;
+  const isClientOnly = user?.role === 'CLIENT';
+  const effectiveOrgRole = isClientOnly ? 'CLIENT' : (activeOrg?.myRole || user?.role);
   const isCeo = effectiveOrgRole === 'CEO';
   const isOrgAdmin = isSuperAdmin || effectiveOrgRole === 'ORGANIZATION_ADMIN';
   const isEmployeeRole = effectiveOrgRole === 'EMPLOYEE' || effectiveOrgRole === 'TEAM_MEMBER';
   const isPmRole = effectiveOrgRole === 'PROJECT_MANAGER';
-  const isMarketingRole = effectiveOrgRole === 'MARKETING_MANAGER' || user?.role === 'MARKETING_MANAGER' || user?.role === 'CLIENT';
+  const isMarketingRole = effectiveOrgRole === 'MARKETING_MANAGER' || isClientOnly;
+  const canUseCommonProfile = !isSuperAdmin && !isOrgAdmin && ['CEO', 'PROJECT_MANAGER', 'EMPLOYEE', 'CLIENT'].includes(effectiveOrgRole);
   const orgDashPath = isCeo && !isOrgAdmin ? '/executive/dashboard' : '/organization/dashboard';
 
   const isExpanded = sidebarPinned || sidebarExpanded || sidebarOpen;
 
   useEffect(() => {
-    if (!activeOrgId) {
+    if (!activeOrgId || isClientOnly) {
       setRecentProjects([]);
       return;
     }
@@ -67,7 +71,55 @@ export default function AppLayout() {
       .list(activeOrgId, { size: 6, archived: false })
       .then((page) => setRecentProjects(page?.content || []))
       .catch(() => setRecentProjects([]));
-  }, [activeOrgId, location.pathname]);
+  }, [activeOrgId, isClientOnly, location.pathname]);
+
+  useEffect(() => {
+    let active = true;
+    const checkStatus = () => {
+      if (!systemApi?.status) return;
+      systemApi
+        .status()
+        .then((res) => {
+          if (active && res) {
+            setMaintenanceState({
+              maintenanceMode: Boolean(res.maintenanceMode),
+              supportEmail: res.platformSupportEmail || '',
+              message: '',
+            });
+          }
+        })
+        .catch(() => {});
+    };
+    checkStatus();
+
+    const onMaintenance = (e) => {
+      if (!active) return;
+      setMaintenanceState({
+        maintenanceMode: Boolean(e?.detail?.maintenanceMode),
+        supportEmail: e?.detail?.supportEmail || '',
+        message: e?.detail?.message || '',
+      });
+    };
+    const onUpdated = (e) => {
+      if (!active) return;
+      if (e?.detail && typeof e.detail.maintenanceMode === 'boolean') {
+        setMaintenanceState((prev) => ({
+          ...prev,
+          maintenanceMode: e.detail.maintenanceMode,
+          supportEmail: e.detail.platformSupportEmail || prev.supportEmail,
+        }));
+      } else {
+        checkStatus();
+      }
+    };
+    window.addEventListener('pf:maintenance', onMaintenance);
+    window.addEventListener('pf:maintenance-updated', onUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener('pf:maintenance', onMaintenance);
+      window.removeEventListener('pf:maintenance-updated', onUpdated);
+    };
+  }, [location.pathname]);
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -145,6 +197,10 @@ export default function AppLayout() {
       navigate('/admin/super/organizations');
       return;
     }
+    if (isClientOnly) {
+      navigate('/client/projects');
+      return;
+    }
     navigate(q ? `/projects?search=${encodeURIComponent(q)}` : '/projects');
   };
 
@@ -155,6 +211,34 @@ export default function AppLayout() {
     .slice(0, 2)
     .map((p) => p[0]?.toUpperCase() || '')
     .join('');
+  const isAiRoute = location.pathname.startsWith('/ai');
+  const profileLinkPath = canUseCommonProfile ? '/profile' : '/settings';
+  const sidebarRoleText = isSuperAdmin
+    ? 'SUPER ADMIN'
+    : effectiveOrgRole === 'MARKETING_MANAGER'
+    ? 'CLIENT / MARKETING'
+    : String(effectiveOrgRole || 'Member').replace(/_/g, ' ');
+  const sidebarMetaLine = !isSuperAdmin && !isClientOnly && activeOrg?.name
+    ? `${sidebarRoleText} · ${activeOrg.name}`
+    : sidebarRoleText;
+
+  if (maintenanceState.maintenanceMode && !isSuperAdmin) {
+    return (
+      <MaintenancePage
+        supportEmail={maintenanceState.supportEmail}
+        message={maintenanceState.message}
+        showSignOut
+        onLogout={handleLogout}
+        onResolved={(status) =>
+          setMaintenanceState({
+            maintenanceMode: Boolean(status?.maintenanceMode),
+            supportEmail: status?.platformSupportEmail || '',
+            message: '',
+          })
+        }
+      />
+    );
+  }
 
   return (
     <div className="pf-shell">
@@ -228,7 +312,7 @@ export default function AppLayout() {
         </div>
 
         <div className="pf-sidebar-scroll">
-          {isExpanded && !isSuperAdmin && (
+          {isExpanded && !isSuperAdmin && !isClientOnly && (
             <div className="mb-2 px-1 pf-nav-label-block">
               <select
                 aria-label="Active Organization"
@@ -287,6 +371,10 @@ export default function AppLayout() {
                   <i className="bi bi-envelope-exclamation" />
                   <span className="pf-nav-label">Org Requests</span>
                 </NavLink>
+                <NavLink to="/admin/super/client-approvals" className={treeClass} onClick={handleNavClick} title="Client Approvals">
+                  <i className="bi bi-person-check" />
+                  <span className="pf-nav-label">Client Approvals</span>
+                </NavLink>
                 <NavLink to="/admin/super/projects" className={treeClass} onClick={handleNavClick} title="Projects">
                   <i className="bi bi-kanban" />
                   <span className="pf-nav-label">Projects</span>
@@ -310,13 +398,13 @@ export default function AppLayout() {
               </>
             ) : isMarketingRole ? (
               <>
-                <NavLink to="/client/dashboard" className={treeClass} onClick={handleNavClick} title="Client & Marketing Overview">
+                <NavLink to="/client/dashboard" className={treeClass} onClick={handleNavClick} title="Overview">
                   <i className="bi bi-speedometer2" />
                   <span className="pf-nav-label">Overview</span>
                 </NavLink>
-                <NavLink to="/client/organizations" className={treeClass} onClick={handleNavClick} title="Organizations">
-                  <i className="bi bi-buildings" />
-                  <span className="pf-nav-label">Organizations</span>
+                <NavLink to="/client/connections" className={treeClass} onClick={handleNavClick} title="Org Connections">
+                  <i className="bi bi-diagram-3" />
+                  <span className="pf-nav-label">Org Connections</span>
                 </NavLink>
                 <NavLink to="/client/requests" className={treeClass} onClick={handleNavClick} title="Client Requests">
                   <i className="bi bi-send" />
@@ -329,6 +417,10 @@ export default function AppLayout() {
                 <NavLink to="/client/projects" className={treeClass} onClick={handleNavClick} title="Projects">
                   <i className="bi bi-kanban" />
                   <span className="pf-nav-label">Projects</span>
+                </NavLink>
+                <NavLink to="/client/reports" className={treeClass} onClick={handleNavClick} title="Monthly Reports">
+                  <i className="bi bi-file-earmark-bar-graph" />
+                  <span className="pf-nav-label">Monthly Reports</span>
                 </NavLink>
                 <NavLink to="/client/deliverables" className={treeClass} onClick={handleNavClick} title="Deliverables">
                   <i className="bi bi-box-seam" />
@@ -442,28 +534,43 @@ export default function AppLayout() {
               isOpen={openGroups.apps}
               onToggle={() => toggleGroup('apps')}
             >
-              {!isEmployeeRole && (
-                <NavLink to="/projects" className={treeClass} onClick={handleNavClick} title="All Projects">
-                  <i className="bi bi-kanban" />
-                  <span className="pf-nav-label">All Projects</span>
-                </NavLink>
+              {isClientOnly ? (
+                <>
+                  <NavLink to="/client/messages" className={treeClass} onClick={handleNavClick} title="Messages">
+                    <i className="bi bi-chat-dots" />
+                    <span className="pf-nav-label">Messages</span>
+                  </NavLink>
+                  <NavLink to="/client/files" className={treeClass} onClick={handleNavClick} title="Files & Documents">
+                    <i className="bi bi-paperclip" />
+                    <span className="pf-nav-label">Files &amp; Documents</span>
+                  </NavLink>
+                </>
+              ) : (
+                <>
+                  {!isEmployeeRole && (
+                    <NavLink to="/projects" className={treeClass} onClick={handleNavClick} title="All Projects">
+                      <i className="bi bi-kanban" />
+                      <span className="pf-nav-label">All Projects</span>
+                    </NavLink>
+                  )}
+                  <NavLink to="/teams" className={treeClass} onClick={handleNavClick} title="Team Collaboration">
+                    <i className="bi bi-people" />
+                    <span className="pf-nav-label">{isEmployeeRole ? 'Team Collaboration' : 'Teams & Members'}</span>
+                  </NavLink>
+                  <NavLink to="/chat" className={treeClass} onClick={handleNavClick} title="Messages">
+                    <i className="bi bi-chat-dots" />
+                    <span className="pf-nav-label">Messages</span>
+                  </NavLink>
+                  <NavLink to="/employee/files" className={treeClass} onClick={handleNavClick} title="Files & Documents">
+                    <i className="bi bi-paperclip" />
+                    <span className="pf-nav-label">Files &amp; Documents</span>
+                  </NavLink>
+                  <NavLink to="/ai" className={treeClass} onClick={handleNavClick} title="AI Assistant">
+                    <i className="bi bi-stars" />
+                    <span className="pf-nav-label">AI Assistant</span>
+                  </NavLink>
+                </>
               )}
-              <NavLink to="/teams" className={treeClass} onClick={handleNavClick} title="Team Collaboration">
-                <i className="bi bi-people" />
-                <span className="pf-nav-label">{isEmployeeRole ? 'Team Collaboration' : 'Teams & Members'}</span>
-              </NavLink>
-              <NavLink to="/chat" className={treeClass} onClick={handleNavClick} title="Messages">
-                <i className="bi bi-chat-dots" />
-                <span className="pf-nav-label">Messages</span>
-              </NavLink>
-              <NavLink to="/employee/files" className={treeClass} onClick={handleNavClick} title="Files & Documents">
-                <i className="bi bi-paperclip" />
-                <span className="pf-nav-label">Files &amp; Documents</span>
-              </NavLink>
-              <NavLink to="/ai" className={treeClass} onClick={handleNavClick} title="AI Assistant">
-                <i className="bi bi-stars" />
-                <span className="pf-nav-label">AI Assistant</span>
-              </NavLink>
               <NavLink to="/notifications" className={treeClass} onClick={handleNavClick} title="Notifications">
                 <i className="bi bi-bell" />
                 <span className="pf-nav-label">Notifications</span>
@@ -480,7 +587,7 @@ export default function AppLayout() {
             </SidebarGroup>
           )}
 
-          {!isSuperAdmin && recentProjects.length > 0 && (
+          {!isSuperAdmin && !isClientOnly && recentProjects.length > 0 && (
             <SidebarGroup
               label="Recent Projects"
               isExpanded={isExpanded}
@@ -513,59 +620,65 @@ export default function AppLayout() {
                 <i className="bi bi-bell" />
                 <span className="pf-nav-label">Notifications</span>
               </NavLink>
-            ) : (
-              <NavLink to="/employee/profile" className={treeClass} onClick={handleNavClick} title="My Profile">
+            ) : canUseCommonProfile ? (
+              <NavLink to="/profile" className={treeClass} onClick={handleNavClick} title="Profile & Account Settings">
                 <i className="bi bi-person-badge" />
-                <span className="pf-nav-label">My Profile</span>
+                <span className="pf-nav-label">Profile &amp; Settings</span>
+              </NavLink>
+            ) : null}
+            {!canUseCommonProfile && (
+              <NavLink to="/settings" className={treeClass} onClick={handleNavClick} title="Settings">
+                <i className="bi bi-gear" />
+                <span className="pf-nav-label">Settings</span>
               </NavLink>
             )}
-            <NavLink to="/settings" className={treeClass} onClick={handleNavClick} title="Settings">
-              <i className="bi bi-gear" />
-              <span className="pf-nav-label">Settings</span>
-            </NavLink>
           </SidebarGroup>
         </div>
 
         {/* Bottom User Profile Bar */}
         <div className="pf-sidebar-user">
-          <span
-            className="pf-avatar pf-avatar-dark flex-shrink-0"
-            style={{ width: 32, height: 32, marginLeft: 0, fontSize: '0.7rem', cursor: isExpanded ? 'default' : 'pointer' }}
-            onClick={() => {
+          <Link
+            to={profileLinkPath}
+            className="text-decoration-none d-flex align-items-center gap-2 min-width-0 flex-grow-1"
+            onClick={(e) => {
               if (!isExpanded) {
+                e.preventDefault();
                 cancelScheduledClose();
                 setSidebarExpanded(true);
+                return;
               }
+              handleNavClick();
             }}
             title={user?.fullName || 'Workspace User'}
           >
-            {initials || 'U'}
-          </span>
-          {isExpanded && (
-            <>
+            <span
+              className="pf-avatar pf-avatar-dark flex-shrink-0"
+              style={{ width: 32, height: 32, marginLeft: 0, fontSize: '0.7rem' }}
+            >
+              {initials || 'U'}
+            </span>
+            {isExpanded && (
               <div className="min-width-0 flex-grow-1 pf-nav-label-block">
-                <div className="fw-semibold text-truncate" style={{ fontSize: '0.78rem', lineHeight: 1.25 }}>
+                <div className="fw-semibold text-truncate" style={{ fontSize: '0.78rem', lineHeight: 1.25, color: '#f7f5f0' }}>
                   {user?.fullName || 'Workspace User'}
                 </div>
-                <div className="text-truncate" style={{ fontSize: '0.62rem', letterSpacing: '0.04em', color: 'var(--pf-gold)' }}>
-                  {isSuperAdmin
-                    ? 'SUPER ADMIN'
-                    : effectiveOrgRole === 'MARKETING_MANAGER'
-                    ? 'CLIENT / MARKETING'
-                    : String(effectiveOrgRole || 'Member').replace(/_/g, ' ')}
+                <div className="text-truncate" style={{ fontSize: '0.62rem', letterSpacing: '0.03em', color: 'var(--pf-gold)' }}>
+                  {sidebarMetaLine}
                 </div>
               </div>
-              <button
-                type="button"
-                className="pf-icon-action"
-                style={{ width: 28, height: 28 }}
-                onClick={handleLogout}
-                title="Sign out"
-                aria-label="Sign out"
-              >
-                <i className="bi bi-box-arrow-right" style={{ fontSize: '0.88rem' }} />
-              </button>
-            </>
+            )}
+          </Link>
+          {isExpanded && (
+            <button
+              type="button"
+              className="pf-icon-action"
+              style={{ width: 28, height: 28 }}
+              onClick={handleLogout}
+              title="Sign out"
+              aria-label="Sign out"
+            >
+              <i className="bi bi-box-arrow-right" style={{ fontSize: '0.88rem' }} />
+            </button>
           )}
         </div>
       </aside>
@@ -615,7 +728,7 @@ export default function AppLayout() {
             >
               <i className={`bi ${theme === 'dark' ? 'bi-sun' : 'bi-moon-stars'}`} />
             </button>
-            <Link to="/settings" className="pf-icon-action" title="Settings" aria-label="Settings">
+            <Link to={canUseCommonProfile ? '/profile' : '/settings'} className="pf-icon-action" title={canUseCommonProfile ? 'Profile & Settings' : 'Settings'} aria-label="Settings">
               <i className="bi bi-gear" />
             </Link>
             <Link to="/notifications" className="pf-icon-action" title="Notifications" aria-label="Notifications">
@@ -623,7 +736,7 @@ export default function AppLayout() {
               {unreadNotifications > 0 && <span className="pf-topbar-badge">{unreadNotifications}</span>}
             </Link>
             <Link
-              to="/settings"
+              to={canUseCommonProfile ? '/profile' : '/settings'}
               className="d-inline-flex align-items-center text-decoration-none ms-2"
               title={user?.fullName || 'Account'}
             >
@@ -637,7 +750,26 @@ export default function AppLayout() {
           </div>
         </header>
 
-        <main className="pf-content">
+        <main className={`pf-content ${isAiRoute ? 'pf-content-flush' : ''}`}>
+          {isSuperAdmin && maintenanceState.maintenanceMode && (
+            <div
+              className="d-flex flex-wrap justify-content-between align-items-center gap-2 px-3 py-2 small"
+              style={{
+                background: 'rgba(201, 154, 46, 0.14)',
+                borderBottom: '1px solid rgba(201, 154, 46, 0.4)',
+                color: 'var(--pf-text)',
+              }}
+              role="status"
+            >
+              <span>
+                <i className="bi bi-tools me-2" style={{ color: 'var(--pf-gold-text)' }} />
+                <strong>Maintenance Mode is ACTIVE.</strong> Non-admin users currently see the scheduled maintenance screen.
+              </span>
+              <Link to="/admin/super/settings" className="btn pf-btn-primary btn-sm py-0 px-3">
+                Manage Settings
+              </Link>
+            </div>
+          )}
           <Outlet />
         </main>
       </div>

@@ -22,10 +22,12 @@ import ChatPage from './pages/ChatPage';
 import AiAssistantPage from './pages/AiAssistantPage';
 import NotificationsPage from './pages/NotificationsPage';
 import SettingsPage from './pages/SettingsPage';
+import ProfileSettingsPage from './pages/ProfileSettingsPage';
 import OrganizationDashboardPage from './features/organization/OrganizationDashboardPage';
 import EmployeeDashboardPage from './features/employee/EmployeeDashboardPage';
 import ProjectManagerDashboardPage from './features/projectManager/ProjectManagerDashboardPage';
 import ClientDashboardPage from './features/client/ClientDashboardPage';
+import ClientPortalPage from './pages/ClientPortalPage';
 import SuperAdminDashboardPage from './pages/SuperAdminDashboardPage';
 
 export default function App() {
@@ -42,6 +44,10 @@ export default function App() {
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
               <Route path="/reset-password" element={<ResetPasswordPage />} />
               <Route path="/verify-email" element={<VerifyEmailPage />} />
+              <Route path="/client/register" element={<ClientPortalPage />} />
+              <Route path="/client-portal" element={<Navigate to="/client/register" replace />} />
+              <Route path="/client-portal/login" element={<Navigate to="/login" replace />} />
+              <Route path="/client-portal/register" element={<Navigate to="/client/register" replace />} />
 
               {/* Authenticated Routes */}
               <Route element={<ProtectedRoute />}>
@@ -56,6 +62,7 @@ export default function App() {
                   <Route path="/ai" element={<AiAssistantPage />} />
                   <Route path="/notifications" element={<NotificationsPage />} />
                   <Route path="/settings" element={<SettingsPage />} />
+                  <Route path="/profile" element={<ProfileSettingsPage />} />
                   <Route path="/admin/organization" element={<OrganizationDashboardPage />} />
                   <Route path="/employee" element={<Navigate to="/employee/dashboard" replace />} />
                   <Route path="/employee/:section" element={<EmployeeDashboardPage />} />

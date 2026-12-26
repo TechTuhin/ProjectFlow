@@ -8,6 +8,7 @@ import SuperAdminOrganizationsSection from '../features/superAdmin/SuperAdminOrg
 import {
   SuperAdminAnalyticsReportsSection,
   SuperAdminAuditLogsSection,
+  SuperAdminClientApprovalsSection,
   SuperAdminOrgRequestsSection,
   SuperAdminProjectsSection,
   SuperAdminSettingsSection,
@@ -19,6 +20,7 @@ const TABS = [
   { key: 'organizations', label: 'Organizations', icon: 'bi-buildings' },
   { key: 'users', label: 'Users', icon: 'bi-people' },
   { key: 'requests', label: 'Organization Requests', icon: 'bi-envelope-exclamation' },
+  { key: 'client-approvals', label: 'Client Approvals', icon: 'bi-person-check' },
   { key: 'projects', label: 'Projects', icon: 'bi-kanban' },
   { key: 'analytics', label: 'Platform Analytics', icon: 'bi-graph-up-arrow' },
   { key: 'reports', label: 'Reports', icon: 'bi-file-earmark-spreadsheet' },
@@ -44,6 +46,7 @@ export default function SuperAdminDashboardPage() {
   const [orgs, setOrgs] = useState([]);
   const [users, setUsers] = useState([]);
   const [orgRequests, setOrgRequests] = useState([]);
+  const [clientApprovals, setClientApprovals] = useState([]);
   const [projects, setProjects] = useState([]);
   const [logs, setLogs] = useState([]);
   const [settings, setSettings] = useState(null);
@@ -74,12 +77,13 @@ export default function SuperAdminDashboardPage() {
     setError('');
     try {
       const safe = (fn, fallback) => (fn ? fn().catch(() => fallback) : Promise.resolve(fallback));
-      const [dash, anal, orgList, userPage, reqList, projList, logPage, platSettings] = await Promise.all([
+      const [dash, anal, orgList, userPage, reqList, clientAppList, projList, logPage, platSettings] = await Promise.all([
         dashboardApi.superAdmin(),
         safe(dashboardApi.superAnalytics, null),
         dashboardApi.superOrgs(),
         dashboardApi.superUsers(),
         safe(dashboardApi.superOrgRequests, []),
+        safe(dashboardApi.superClientApprovals, []),
         safe(dashboardApi.superProjects, []),
         dashboardApi.superAuditLogs(),
         safe(dashboardApi.superSettings, null),
@@ -89,6 +93,7 @@ export default function SuperAdminDashboardPage() {
       setOrgs(orgList || []);
       setUsers(userPage?.content || []);
       setOrgRequests(reqList || []);
+      setClientApprovals(clientAppList || []);
       setProjects(projList || []);
       setLogs(logPage?.content || []);
       setSettings(platSettings);
@@ -237,6 +242,12 @@ export default function SuperAdminDashboardPage() {
               `${u.fullName} ${u.active ? 'suspended' : 'reactivated'}.`
             )
           }
+          onDeleteUser={(u) =>
+            runAction(
+              () => dashboardApi.deleteUser(u.id),
+              `${u.fullName} (${u.email}) deleted from ProjectFlow.`
+            )
+          }
         />
       )}
       {activeTab === 'requests' && (
@@ -247,6 +258,17 @@ export default function SuperAdminDashboardPage() {
           }
           onReject={(id, note) =>
             runAction(() => dashboardApi.rejectOrgRequest(id, note), 'Organization request rejected/suspended.')
+          }
+        />
+      )}
+      {activeTab === 'client-approvals' && (
+        <SuperAdminClientApprovalsSection
+          approvals={clientApprovals}
+          onApprove={(id, note) =>
+            runAction(() => dashboardApi.approveClientAccount(id, note), 'Client Portal account approved.')
+          }
+          onReject={(id, note) =>
+            runAction(() => dashboardApi.rejectClientAccount(id, note), 'Client Portal account rejected.')
           }
         />
       )}
@@ -272,7 +294,10 @@ export default function SuperAdminDashboardPage() {
         <SuperAdminSettingsSection
           settings={settings}
           onSave={(form) =>
-            runAction(() => dashboardApi.updateSuperSettings(form), 'Platform settings saved and audited.')
+            runAction(async () => {
+              const updated = await dashboardApi.updateSuperSettings(form);
+              window.dispatchEvent(new CustomEvent('pf:maintenance-updated', { detail: updated || form }));
+            }, 'Platform settings saved and audited.')
           }
         />
       )}

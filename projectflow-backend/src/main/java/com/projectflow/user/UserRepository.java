@@ -11,6 +11,7 @@ import java.util.UUID;
 public interface UserRepository extends JpaRepository<User, UUID> {
     Optional<User> findByEmailIgnoreCase(String email);
     boolean existsByEmailIgnoreCase(String email);
+    boolean existsByUsernameIgnoreCaseAndIdNot(String username, UUID id);
     Optional<User> findByEmailVerificationTokenHash(String tokenHash);
     Optional<User> findByPasswordResetTokenHash(String tokenHash);
     long countByRole(Role role);

@@ -1,10 +1,10 @@
-import React, { Suspense, lazy, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { authApi } from '../api/services';
+import { authApi, systemApi } from '../api/services';
 import { extractErrorMessage } from '../api/axiosClient';
 import GoogleSignInButton from '../components/GoogleSignInButton';
 
@@ -36,6 +36,20 @@ export default function LoginPage() {
   const [resendNotice, setResendNotice] = useState('');
   const [resending, setResending] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [maintenanceMode, setMaintenanceMode] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    systemApi
+      .status()
+      .then((res) => {
+        if (active) setMaintenanceMode(Boolean(res?.maintenanceMode));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const {
     register,
@@ -202,10 +216,20 @@ export default function LoginPage() {
                   <p className="small mb-0" style={{ color: 'var(--pf-text-muted)' }}>
                     {loginMode === 'admin'
                       ? 'Super Admin console access only.'
-                      : 'Sign in to access your workspace.'}
+                      : 'Sign in as Employee, Organization, or Client.'}
                   </p>
                 </motion.div>
 
+                {maintenanceMode && loginMode === 'user' && (
+                  <div
+                    className="p-2 px-3 rounded-3 small mb-3"
+                    style={{ background: 'rgba(201,154,46,0.12)', border: '1px solid rgba(201,154,46,0.4)' }}
+                    role="alert"
+                  >
+                    <i className="bi bi-tools me-1" style={{ color: 'var(--pf-gold-text)' }} />
+                    <strong>Scheduled Maintenance:</strong> Regular user sign-in is temporarily paused. Only Super Admin can sign in via the <strong>Admin</strong> tab.
+                  </div>
+                )}
                 {resendNotice && <div className="alert alert-success py-2 small rounded-3">{resendNotice}</div>}
                 {error && (
                   <div className="alert alert-danger py-2 small rounded-3">

@@ -38,10 +38,40 @@ export const invitationApi = {
     unwrap(api.post(`/organizations/${orgId}/join-requests/${requestId}/reject`, payload)),
 };
 
+export const systemApi = {
+  status: () => unwrap(api.get('/system/status')),
+};
+
 export const userApi = {
   me: () => unwrap(api.get('/users/me')),
   updateMe: (payload) => unwrap(api.put('/users/me', payload)),
   changePassword: (payload) => api.put('/users/me/password', payload),
+};
+
+export const profileApi = {
+  get: (organizationId) =>
+    unwrap(api.get('/profile', { params: organizationId ? { organizationId } : {} })),
+  update: (payload, organizationId) =>
+    unwrap(api.patch('/profile', payload, { params: organizationId ? { organizationId } : {} })),
+  uploadPhoto: (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return unwrap(api.post('/profile/photo', formData));
+  },
+  photoBlob: () => api.get('/profile/photo', { responseType: 'blob' }),
+  deletePhoto: () => api.delete('/profile/photo'),
+  changePassword: (payload) => api.put('/profile/password', payload),
+  resendVerification: () => api.post('/profile/resend-verification'),
+  sessions: (refreshToken) =>
+    unwrap(
+      api.get('/profile/sessions', {
+        headers: refreshToken ? { 'X-Refresh-Token': refreshToken } : {},
+      })
+    ),
+  revokeSession: (sessionId) => api.delete(`/profile/sessions/${sessionId}`),
+  revokeOtherSessions: (currentRefreshToken) =>
+    unwrap(api.post('/profile/sessions/revoke-others', { currentRefreshToken })),
+  loginHistory: () => unwrap(api.get('/profile/login-history')),
 };
 
 export const orgApi = {
@@ -105,11 +135,7 @@ export const taskApi = {
   uploadAttachment: (taskId, file) => {
     const formData = new FormData();
     formData.append('file', file);
-    return unwrap(
-      api.post(`/tasks/${taskId}/attachments`, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      })
-    );
+    return unwrap(api.post(`/tasks/${taskId}/attachments`, formData));
   },
   downloadAttachment: (taskId, attachmentId) =>
     api.get(`/tasks/${taskId}/attachments/${attachmentId}/download`, { responseType: 'blob' }),
@@ -130,15 +156,22 @@ export const dashboardApi = {
   superUsers: (search = '', page = 0) =>
     unwrap(api.get('/admin/super/users', { params: { search, page, size: 30 } })),
   updateUser: (userId, payload) => unwrap(api.patch(`/admin/super/users/${userId}`, payload)),
+  deleteUser: (userId) => api.delete(`/admin/super/users/${userId}`),
   superOrgs: () => unwrap(api.get('/admin/super/organizations')),
   superOrgDetail: (orgId) => unwrap(api.get(`/admin/super/organizations/${orgId}`)),
   superAnalytics: () => unwrap(api.get('/admin/super/analytics')),
   superUserDetail: (userId) => unwrap(api.get(`/admin/super/users/${userId}`)),
+  superUserPhotoBlob: (userId) => api.get(`/admin/super/users/${userId}/photo`, { responseType: 'blob' }),
   superOrgRequests: () => unwrap(api.get('/admin/super/organization-requests')),
   approveOrgRequest: (orgId, note = '') =>
     unwrap(api.post(`/admin/super/organization-requests/${orgId}/approve`, { note })),
   rejectOrgRequest: (orgId, note = '') =>
     unwrap(api.post(`/admin/super/organization-requests/${orgId}/reject`, { note })),
+  superClientApprovals: () => unwrap(api.get('/admin/super/client-approvals')),
+  approveClientAccount: (profileId, note = '') =>
+    unwrap(api.post(`/admin/super/client-approvals/${profileId}/approve`, { note })),
+  rejectClientAccount: (profileId, note = '') =>
+    unwrap(api.post(`/admin/super/client-approvals/${profileId}/reject`, { note })),
   superProjects: (params = {}) => unwrap(api.get('/admin/super/projects', { params })),
   superSettings: () => unwrap(api.get('/admin/super/settings')),
   updateSuperSettings: (payload) => unwrap(api.patch('/admin/super/settings', payload)),
@@ -196,12 +229,7 @@ export const employeeApi = {
   uploadFile: (taskId, file) => {
     const formData = new FormData();
     formData.append('file', file);
-    return unwrap(
-      api.post('/employee/files/upload', formData, {
-        params: { taskId },
-        headers: { 'Content-Type': 'multipart/form-data' },
-      })
-    );
+    return unwrap(api.post('/employee/files/upload', formData, { params: { taskId } }));
   },
   downloadFile: (taskId, attachmentId) =>
     api.get(`/employee/files/${taskId}/${attachmentId}/download`, { responseType: 'blob' }),
@@ -304,4 +332,9 @@ export const clientApi = {
   markNotificationRead: (id) => unwrap(api.patch(`/client/notifications/${id}/read`)),
   profile: () => unwrap(api.get('/client/profile')),
   updateProfile: (payload) => unwrap(api.patch('/client/profile', payload)),
+  approvalStatus: () => unwrap(api.get('/client/approval-status')),
+  connections: () => unwrap(api.get('/client/connections')),
+  requestConnection: (organizationId, note = '') =>
+    unwrap(api.post('/client/connections', { organizationId, note })),
+  monthlyReports: () => unwrap(api.get('/client/monthly-reports')),
 };

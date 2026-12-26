@@ -1,45 +1,90 @@
 # ProjectFlow System Architecture
 
-## Overview
+## 1. Three-Portal Multi-Tenant Architecture
 
-ProjectFlow uses a layered, modular monolith backend (Spring Boot 3.4) paired with a React 18 SPA frontend and PostgreSQL 17 database. All tenant data is isolated at the organization level (`organization_id`) and validated on every request via `OrganizationAccessService`.
+ProjectFlow uses a layered modular monolith backend (**Java 17 + Spring Boot 3.4**) paired with a **React 18 + Vite** frontend and **PostgreSQL 17.7 (AWS RDS)** database. All tenant data is isolated by `organization_id` and enforced on the backend via `OrganizationAccessService`, Spring Security, and JWT authentication.
+
+```mermaid
+flowchart TB
+    SA["SUPER ADMIN PORTAL\nPlatform control · Org approvals · Client access approvals · Audit logs"]
+    subgraph ORGS["Multi-Tenant Organizations"]
+        direction LR
+        ORGA["Organization A\nOrg Admin · CEO (1) · PMs · Employees"]
+        ORGB["Organization B\nOrg Admin · CEO (1) · PMs · Employees"]
+    end
+    CP["CLIENT PORTAL\nFirst-time Super Admin approval -> Multiple org connections -> Authorized projects & monthly reports"]
+
+    SA --> ORGA
+    SA --> ORGB
+    ORGA <--> CP
+    ORGB <--> CP
+```
+
+## 2. Deployment Architecture (AWS EC2 + RDS + Vercel)
 
 ```mermaid
 flowchart LR
-    Browser["React 18 SPA (Vercel / Nginx)"] -->|REST JSON + Bearer JWT| API["Spring Boot 3.4 API (EC2 Docker)"]
-    Browser -->|WebSocket / STOMP + SockJS| API
-    API -->|JPA / Flyway| RDS[("PostgreSQL 17 (AWS RDS)")]
-    API -->|FileStorageService| S3["AWS S3 / Local Storage"]
-    API -->|EmailService| SES["AWS SES / Log Fallback"]
+    Browser["React 18 + Vite SPA\n(Vercel or Nginx)"] -->|REST JSON + Bearer JWT| Nginx["Nginx Reverse Proxy\n(nginx/nginx.prod.conf)"]
+    Browser -->|WebSocket / STOMP + SockJS| Nginx
+    Nginx -->|Internal HTTP :8080| API["Spring Boot 3.4 API\n(AWS EC2 Docker · Java 17)"]
+    API -->|JDBC SSL + Flyway V1-V10| RDS[("PostgreSQL 17.7\n(AWS RDS)")]
+    API -->|FileStorageService| S3["AWS S3 / Persistent Volume"]
+    API -->|EmailService| Brevo["Brevo REST API v3 / SES"]
     API -->|Server-side LlmClient| LLM["OpenAI-Compatible LLM API"]
-    API -->|Structured JSON Logs| CW["AWS CloudWatch"]
+    API -->|JSON stdout logs| CW["AWS CloudWatch"]
 ```
 
-## Backend Layering
+## 3. Workflow E — Client Connects With Multiple Organizations
 
-Every domain module under `com.projectflow.*` follows clean separation of concerns:
-- **Controller layer**: Input validation (`@Valid`), OpenAPI annotations, returns `ApiResponse<T>` / `PageResponse<T>`. Never exposes JPA entities.
-- **Service layer**: `@Transactional` business logic, multi-tenant authorization checks, audit logging, notification dispatch.
-- **Repository layer**: Spring Data JPA repositories with scoped queries.
-- **Entity layer**: UUID-keyed JPA entities mapped strictly to Flyway migrations.
-- **DTO layer**: Explicit request/response records and classes.
+```mermaid
+flowchart TD
+    A["Client Registers via /client-portal/register"] --> B["Super Admin Approves Client Profile"]
+    B --> C["Approved Client Logs In"]
+    C --> D["Browse Organizations & Select One"]
+    D --> E["Request Connection (POST /api/v1/client/connections)"]
+    E --> F{"Organization Admin Reviews"}
+    F -->|Approve| G["Connection Approved"]
+    F -->|Reject| H["Connection Rejected"]
+    G --> I["Client Submits Project Request"]
+    I --> J{"Organization Reviews Project"}
+    J -->|Accept| K["Project Created / Activated"]
+    J -->|Reject or Changes| L["Client Notified"]
+```
 
-## Security Design
+## 4. Entity Relationship Diagram
 
-1. **JWT Access Tokens**: Short-lived (15 min default) HMAC-SHA256 tokens signed with `JWT_SECRET`.
-2. **Refresh Token Rotation & Reuse Detection**: Opaque random refresh tokens are stored strictly as SHA-256 hashes (`refresh_tokens.token_hash`). Rotating issues a new token in the same `family_id`. Presenting a previously revoked token triggers immediate revocation of the entire token family and writes a `REFRESH_TOKEN_REUSE_DETECTED` audit entry.
-3. **RBAC & Tenant Isolation**: Four roles (`SUPER_ADMIN`, `ORGANIZATION_ADMIN`, `PROJECT_MANAGER`, `TEAM_MEMBER`). Global super-admin routes require `ROLE_SUPER_ADMIN`. Organization resources enforce membership and role checks via `OrganizationAccessService`.
-4. **Password Security**: BCrypt (strength 12).
-5. **Rate Limiting**: In-memory per-IP sliding minute window (`RateLimitFilter`), stricter on auth endpoints.
-6. **File Upload Safety**: Blocks executable/script extensions, sanitizes paths against traversal, enforces Spring multipart limits.
-7. **Server-Side AI Integration**: LLM API keys stay strictly on the backend (`AI_API_KEY`). All generations start in `PENDING_APPROVAL` and only mutate tasks/subtasks when explicitly approved via `/ai/generations/{id}/approve`.
-8. **Audit Trail**: Every sensitive operation, admin mutation, project update, and task change logs to `audit_logs`.
+```mermaid
+erDiagram
+    USERS ||--o{ ORGANIZATION_MEMBERS : joins
+    ORGANIZATIONS ||--o{ ORGANIZATION_MEMBERS : contains
+    USERS ||--o| CLIENT_PROFILES : has
+    CLIENT_PROFILES ||--o{ CLIENT_ORGANIZATION_ACCESS : connects
+    ORGANIZATIONS ||--o{ CLIENT_ORGANIZATION_ACCESS : receives
+    ORGANIZATIONS ||--o{ PROJECTS : owns
+    CLIENT_PROFILES ||--o{ PROJECTS : requests
+    PROJECTS ||--o{ MONTHLY_REPORTS : reports
+    PROJECTS ||--o{ PROJECT_REVIEWS : reviewed
+    PROJECTS ||--o{ PROJECT_MEMBERS : assigns
+    USERS ||--o{ PROJECT_MEMBERS : participates
+    PROJECTS ||--o{ TASKS : contains
+    USERS ||--o{ TASKS : assigned
+```
 
-## Local vs. Production Adapters
+## 5. RBAC & Tenant Isolation Matrix
 
-| Capability | Local / Dev Default | Production (AWS) |
+| Role | Scope | Key Capabilities |
 |---|---|---|
-| Storage | `STORAGE_PROVIDER=local` (`LocalFileStorageService`) | `STORAGE_PROVIDER=s3` (`S3FileStorageService`) |
-| Email | `EMAIL_PROVIDER=log` (`LogEmailService`) | `EMAIL_PROVIDER=ses` (`SesEmailService`) |
-| AI | `AI_API_KEY` empty -> deterministic draft fallback labeled `template-fallback` | Set `AI_API_KEY` & `AI_API_URL` for live LLM |
-| Logging | Readable console logs | JSON structured logs (`application-prod.yml`) for CloudWatch |
+| `SUPER_ADMIN` | Platform | Approve/suspend organizations & client accounts, platform analytics, system settings, global audit logs (no automatic access to private files/chats) |
+| `ORGANIZATION_ADMIN` | Organization | Manage workspace settings, departments, teams, invitations, employee join requests, client connections |
+| `CEO` | Organization (exactly 1 per org) | Executive oversight, reports, analytics, review & approve employee join requests (`CEO` / `PM` / `Employee` / `Client / Marketing Manager`) |
+| `PROJECT_MANAGER` | Organization / Project | Create projects, assign tasks & milestones, review submissions, publish monthly reports |
+| `MARKETING_MANAGER` | Organization | Client coordination and marketing management (Client Dashboard) |
+| `EMPLOYEE` / `TEAM_MEMBER` | Organization / Project | Work on assigned projects/tasks, submit deliverables, request to join active organizations |
+| `CLIENT` | Multi-Org (approved only) | First-time Super Admin approval → connect with multiple approved organizations → submit project requests → track progress & monthly reports |
+
+## 6. Security Design
+
+1. **JWT Access & Rotating Refresh Tokens**: Short-lived HMAC-SHA256 access JWT + SHA-256 hashed refresh tokens with reuse detection (`family_id` revocation).
+2. **Passwords & Email Confirmation**: BCrypt (strength 12), 12+ character policy, email verification required before activating new organizations.
+3. **Rate Limiting & CORS**: Per-IP sliding window (`RateLimitFilter`), wildcard-safe `setAllowedOriginPatterns` for Vercel + AWS, `SameSite=None` + `Secure` cookies in production.
+4. **File Safety & Audit Trail**: Strict extension allowlist, size limit (`10MB` / `12MB` Nginx), path traversal defense, immutable `audit_logs`.

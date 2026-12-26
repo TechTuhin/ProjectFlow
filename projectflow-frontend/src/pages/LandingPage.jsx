@@ -227,6 +227,9 @@ export default function LandingPage() {
             >
               <i className={`bi ${theme === 'dark' ? 'bi-sun' : 'bi-moon-stars'}`} />
             </button>
+            <Link to="/client/register" className="pf-hdr-login">
+              Client Register
+            </Link>
             <Link to="/login" className="pf-hdr-login">
               Login
             </Link>

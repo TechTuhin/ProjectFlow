@@ -5,6 +5,7 @@ import { useOrg } from '../../context/OrgContext';
 import { dashboardApi, invitationApi, orgApi, orgGovernanceApi, projectApi } from '../../api/services';
 import { extractErrorMessage } from '../../api/axiosClient';
 import { EmptyState, LoadingSpinner } from '../../components/UiBits';
+import ProfileAccountSettings from '../../components/profile/ProfileAccountSettings';
 import {
   ClientsSection,
   DepartmentsSection,
@@ -31,6 +32,7 @@ const TABS = [
   { key: 'reports', label: 'Reports', icon: 'bi-graph-up', perm: 'report.organization.view' },
   { key: 'audit-logs', label: 'Audit Logs', icon: 'bi-shield-check', perm: 'audit.view' },
   { key: 'settings', label: 'Settings', icon: 'bi-gear', perm: 'organization.settings.manage' },
+  { key: 'profile', label: 'My Profile', icon: 'bi-person-badge', perm: 'organization.view', ceoOnly: true },
 ];
 
 export default function OrganizationDashboardPage({ defaultMode }) {
@@ -163,7 +165,7 @@ export default function OrganizationDashboardPage({ defaultMode }) {
     );
   }
 
-  const visibleTabs = TABS.filter((t) => permissions.includes(t.perm));
+  const visibleTabs = TABS.filter((t) => permissions.includes(t.perm) && (!t.ceoOnly || (isExecutive && effectiveRole === 'CEO')));
 
   return (
     <div>
@@ -304,6 +306,9 @@ export default function OrganizationDashboardPage({ defaultMode }) {
             await reloadOrganizations();
           }}
         />
+      )}
+      {activeTab === 'profile' && isExecutive && effectiveRole === 'CEO' && (
+        <ProfileAccountSettings embedded />
       )}
 
       {approveTarget && (

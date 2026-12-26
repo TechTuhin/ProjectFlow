@@ -50,7 +50,7 @@ class SuperAdminIntegrationTest {
         String password = "SuperStrongPassword!2026";
 
         String saEmail = "super-" + suf + "@projectflow.test";
-        userRepository.save(User.builder()
+        User superAdmin = userRepository.save(User.builder()
                 .email(saEmail)
                 .fullName("Platform Super Admin")
                 .passwordHash(passwordEncoder.encode(password))
@@ -147,6 +147,11 @@ class SuperAdminIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         assertThat(userBody).doesNotContain("passwordHash").doesNotContain("passwordResetTokenHash");
 
+        // Clear audit logs: forbidden for non-Super Admin when maintenance mode is off
+        mockMvc.perform(delete("/admin/super/audit-logs")
+                        .header("Authorization", "Bearer " + empToken))
+                .andExpect(status().isForbidden());
+
         // System settings update & no secrets leaked
         String settingsBody = mockMvc.perform(patch("/admin/super/settings")
                         .header("Authorization", "Bearer " + saToken)
@@ -163,10 +168,43 @@ class SuperAdminIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         assertThat(settingsBody).doesNotContain("apiKey").doesNotContain("secret");
 
-        // Clear audit logs: forbidden for non-Super Admin, succeeds for Super Admin with traceable entry
+        // During maintenance mode, non-Super Admin gets 503, Super Admin retains full access
         mockMvc.perform(delete("/admin/super/audit-logs")
                         .header("Authorization", "Bearer " + empToken))
+                .andExpect(status().isServiceUnavailable());
+
+        // Restore maintenance mode off before finishing
+        mockMvc.perform(patch("/admin/super/settings")
+                        .header("Authorization", "Bearer " + saToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "maintenanceMode", false,
+                                "allowPublicRegistration", true,
+                                "requireEmailVerification", true,
+                                "platformSupportEmail", "help@projectflow.test"
+                        ))))
+                .andExpect(status().isOk());
+
+        // Delete user: forbidden for non-Super Admin, cannot delete self, succeeds for regular user
+        User deletable = userRepository.save(User.builder()
+                .email("del-" + UUID.randomUUID().toString().substring(0, 8) + "@test.com")
+                .fullName("Temp User")
+                .passwordHash(passwordEncoder.encode("StrongPass!2026"))
+                .role(Role.EMPLOYEE)
+                .authProvider(AuthProvider.LOCAL)
+                .active(true)
+                .emailVerified(true)
+                .build());
+        mockMvc.perform(delete("/admin/super/users/" + deletable.getId())
+                        .header("Authorization", "Bearer " + empToken))
                 .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/admin/super/users/" + superAdmin.getId())
+                        .header("Authorization", "Bearer " + saToken))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(delete("/admin/super/users/" + deletable.getId())
+                        .header("Authorization", "Bearer " + saToken))
+                .andExpect(status().isOk());
+        assertThat(userRepository.findById(deletable.getId())).isEmpty();
 
         mockMvc.perform(delete("/admin/super/audit-logs")
                         .header("Authorization", "Bearer " + saToken))

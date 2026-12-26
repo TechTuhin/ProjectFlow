@@ -6,7 +6,30 @@ import ClientDashboardPage from '../features/client/ClientDashboardPage';
 
 const mockApprove = vi.fn().mockResolvedValue({ id: 'd-1', reviewStatus: 'APPROVED' });
 
+vi.mock('../context/AuthContext', () => ({
+  useAuth: () => ({ user: { fullName: 'Taylor Client', role: 'CLIENT' }, refreshProfile: vi.fn().mockResolvedValue({}) }),
+}));
+
+vi.mock('../context/OrgContext', () => ({
+  useOrg: () => ({ activeOrgId: '', activeOrg: null }),
+}));
+
+vi.mock('../context/ThemeContext', () => ({
+  useTheme: () => ({ theme: 'light', setTheme: vi.fn() }),
+}));
+
 vi.mock('../api/services', () => ({
+  profileApi: {
+    get: vi.fn().mockResolvedValue({
+      id: 'c-1', email: 'client@test.com', fullName: 'Taylor Client', role: 'CLIENT',
+      authProvider: 'LOCAL', emailVerified: true, active: true, storageProvider: 'LOCAL',
+      organizationDetails: null,
+      roleSummary: { approvalStatus: 'APPROVED', connectedOrganizationsCount: 1, activeProjectsCount: 1, monthlyReportsCount: 0 },
+    }),
+    sessions: vi.fn().mockResolvedValue([]),
+    loginHistory: vi.fn().mockResolvedValue([]),
+    photoBlob: vi.fn(),
+  },
   clientApi: {
     dashboard: vi.fn().mockResolvedValue({
       totalProjects: 1,
@@ -59,6 +82,7 @@ describe('ClientDashboardPage', () => {
       expect(screen.getByText('Client Dashboard')).toBeInTheDocument();
       expect(screen.getAllByText('Brand Redesign').length).toBeGreaterThan(0);
       expect(screen.getByText('Homepage Mockup')).toBeInTheDocument();
+      expect(screen.queryByRole('tab', { name: /Discover Organizations/i })).not.toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByRole('tab', { name: /Deliverables/i }));

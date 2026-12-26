@@ -1,7 +1,75 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BarChart, Bar, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
+import { dashboardApi } from '../../api/services';
 import { EmptyState, LoadingSpinner, PriorityBadge, StatusBadge } from '../../components/UiBits';
+import SuperAdminMemberProfileModal from './SuperAdminMemberProfileModal';
 import { formatDate, formatDateTime } from '../../utils/formatters';
+
+function MemberAvatar({ member, size = 54 }) {
+  const [photoUrl, setPhotoUrl] = useState('');
+  const objUrlRef = useRef('');
+
+  useEffect(() => {
+    let cancelled = false;
+    if (member?.hasStoredPhoto && member?.userId) {
+      dashboardApi
+        .superUserPhotoBlob(member.userId)
+        .then((res) => {
+          if (!cancelled && res?.data) {
+            const url = URL.createObjectURL(res.data);
+            objUrlRef.current = url;
+            setPhotoUrl(url);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setPhotoUrl('');
+        });
+    } else if (member?.avatarUrl && /^https?:\/\//i.test(member.avatarUrl)) {
+      setPhotoUrl(member.avatarUrl);
+    } else {
+      setPhotoUrl('');
+    }
+    return () => {
+      cancelled = true;
+      if (objUrlRef.current) {
+        URL.revokeObjectURL(objUrlRef.current);
+        objUrlRef.current = '';
+      }
+    };
+  }, [member?.userId, member?.hasStoredPhoto, member?.avatarUrl]);
+
+  const initials = (member?.fullName || 'U')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() || '')
+    .join('');
+
+  if (photoUrl) {
+    return (
+      <img
+        src={photoUrl}
+        alt={member?.fullName || 'Member'}
+        className="rounded-circle object-fit-cover flex-shrink-0"
+        style={{ width: size, height: size, border: '2px solid var(--pf-gold)' }}
+      />
+    );
+  }
+  return (
+    <div
+      className="d-flex align-items-center justify-content-center rounded-circle fw-bold flex-shrink-0"
+      style={{
+        width: size,
+        height: size,
+        background: '#0f1012',
+        color: 'var(--pf-gold)',
+        fontSize: Math.round(size * 0.34),
+        border: '2px solid var(--pf-gold)',
+      }}
+    >
+      {initials}
+    </div>
+  );
+}
 
 const DETAIL_TABS = [
   { key: 'overview', label: 'Overview', icon: 'bi-grid-1x2' },
@@ -29,6 +97,7 @@ export default function SuperAdminOrganizationsSection({
   const [sortBy, setSortBy] = useState('name');
   const [page, setPage] = useState(1);
   const [detailTab, setDetailTab] = useState('overview');
+  const [selectedMember, setSelectedMember] = useState(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -183,24 +252,33 @@ export default function SuperAdminOrganizationsSection({
             {detailTab === 'ceo' && (
               <div className="p-3 rounded-3" style={{ background: 'var(--pf-surface-muted)', border: '1px solid var(--pf-border)' }}>
                 {d.ceoName ? (
-                  <div className="d-flex flex-wrap align-items-center gap-3">
-                    <div
-                      className="d-flex align-items-center justify-content-center rounded-circle fw-bold"
-                      style={{ width: 52, height: 52, background: '#0f1012', color: 'var(--pf-gold)' }}
-                    >
-                      {d.ceoName.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('')}
-                    </div>
-                    <div>
-                      <h6 className="fw-bold mb-0">{d.ceoName}</h6>
-                      <div className="small text-muted">{d.ceoEmail}</div>
-                      <div className="d-flex flex-wrap gap-2 mt-2">
-                        <span className="pf-pill-gold">CEO</span>
-                        <StatusBadge value={d.ceoActive ? 'ACTIVE' : 'DISABLED'} />
-                        {d.ceoJoinedAt && (
-                          <span className="small text-muted">Appointed {formatDate(d.ceoJoinedAt)}</span>
-                        )}
+                  <div className="d-flex flex-wrap justify-content-between align-items-center gap-3">
+                    <div className="d-flex flex-wrap align-items-center gap-3">
+                      <MemberAvatar
+                        member={(d.members || []).find((m) => m.role === 'CEO') || { fullName: d.ceoName }}
+                        size={60}
+                      />
+                      <div>
+                        <h6 className="fw-bold mb-0">{d.ceoName}</h6>
+                        <div className="small text-muted">{d.ceoEmail}</div>
+                        <div className="d-flex flex-wrap gap-2 mt-2">
+                          <span className="pf-pill-gold">CEO</span>
+                          <StatusBadge value={d.ceoActive ? 'ACTIVE' : 'DISABLED'} />
+                          {d.ceoJoinedAt && (
+                            <span className="small text-muted">Appointed {formatDate(d.ceoJoinedAt)}</span>
+                          )}
+                        </div>
                       </div>
                     </div>
+                    {(d.members || []).find((m) => m.role === 'CEO') && (
+                      <button
+                        type="button"
+                        className="btn pf-btn-primary btn-sm px-3"
+                        onClick={() => setSelectedMember((d.members || []).find((m) => m.role === 'CEO'))}
+                      >
+                        <i className="bi bi-person-badge me-1" /> View Profile
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <EmptyState
@@ -222,26 +300,76 @@ export default function SuperAdminOrganizationsSection({
                   <span className="pf-pill-muted">Client / Marketing Managers: <strong>{d.marketingManagersCount ?? 0}</strong></span>
                   <span className="pf-pill-muted">Org Admins: <strong>{d.orgAdminsCount ?? 0}</strong></span>
                 </div>
-                <div className="table-responsive">
-                  <table className="table table-hover align-middle small mb-0">
-                    <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Department</th><th>Status</th><th>Joined</th></tr></thead>
-                    <tbody>
-                      {(d.members || []).map((m) => (
-                        <tr key={m.userId}>
-                          <td className="fw-semibold">{m.fullName}</td>
-                          <td className="text-muted">{m.email}</td>
-                          <td><span className="pf-pill-gold">{String(m.role || '').replace(/_/g, ' ')}</span></td>
-                          <td className="text-muted">{m.department || '—'}</td>
-                          <td><StatusBadge value={m.active !== false ? 'ACTIVE' : 'DISABLED'} /></td>
-                          <td className="text-muted text-nowrap">{m.joinedAt ? formatDate(m.joinedAt) : '—'}</td>
-                        </tr>
-                      ))}
-                      {(d.members || []).length === 0 && (
-                        <tr><td colSpan={6} className="text-center py-3 text-muted">No members found.</td></tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                {(d.members || []).length === 0 ? (
+                  <EmptyState icon="bi-people" title="No members found" description="Approved organization members will appear here as profile cards." />
+                ) : (
+                  <div className="row g-3">
+                    {(d.members || []).map((m) => {
+                      const loc = [m.address, m.country]
+                        .filter((v, i, arr) => v && !arr.slice(0, i).some((prev) => String(prev).toLowerCase().includes(String(v).toLowerCase())))
+                        .join(', ');
+                      return (
+                        <div key={m.userId} className="col-md-6 col-xl-4">
+                          <div
+                            className="pf-card pf-card-hover h-100 overflow-hidden d-flex flex-column justify-content-between"
+                            style={{ cursor: 'pointer' }}
+                            onClick={() => setSelectedMember(m)}
+                          >
+                            <div style={{ height: 4, background: 'linear-gradient(90deg, #0c0d0e 0%, #c99a2e 55%, #0c0d0e 100%)' }} />
+                            <div className="p-3 d-flex flex-column gap-2 flex-grow-1">
+                              <div className="d-flex align-items-center gap-3">
+                                <MemberAvatar member={m} size={56} />
+                                <div className="min-width-0">
+                                  <div className="fw-bold text-truncate" style={{ fontSize: '0.88rem' }}>{m.fullName}</div>
+                                  <div className="text-muted text-truncate" style={{ fontSize: '0.72rem' }}>
+                                    {m.username ? `@${m.username} · ` : ''}
+                                    {m.designation || m.jobTitle || String(m.role || '').replace(/_/g, ' ')}
+                                  </div>
+                                  <div className="d-flex flex-wrap gap-1 mt-1">
+                                    <span className="pf-pill-gold">{String(m.role || '').replace(/_/g, ' ')}</span>
+                                    <StatusBadge value={m.active !== false ? 'ACTIVE' : 'DISABLED'} />
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="d-flex flex-column gap-1 pt-2 mt-1 border-top" style={{ borderColor: 'var(--pf-border)', fontSize: '0.74rem' }}>
+                                <div className="d-flex align-items-center gap-2 text-truncate">
+                                  <i className="bi bi-envelope flex-shrink-0" style={{ color: 'var(--pf-gold-text)' }} />
+                                  <span className="text-truncate">{m.email || '—'}</span>
+                                </div>
+                                <div className="d-flex align-items-center gap-2 text-truncate">
+                                  <i className="bi bi-telephone flex-shrink-0" style={{ color: 'var(--pf-gold-text)' }} />
+                                  <span>{m.phoneNumber || 'Not added'}</span>
+                                </div>
+                                <div className="d-flex align-items-center gap-2 text-truncate">
+                                  <i className="bi bi-geo-alt flex-shrink-0" style={{ color: 'var(--pf-gold-text)' }} />
+                                  <span className="text-truncate">{loc || 'Address not added'}</span>
+                                </div>
+                                <div className="d-flex align-items-center gap-2 text-truncate">
+                                  <i className="bi bi-building flex-shrink-0" style={{ color: 'var(--pf-gold-text)' }} />
+                                  <span>{m.department || 'General'} · Joined {m.joinedAt ? formatDate(m.joinedAt) : '—'}</span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="px-3 pb-3 pt-1">
+                              <button
+                                type="button"
+                                className="btn pf-btn-primary btn-sm w-100"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedMember(m);
+                                }}
+                              >
+                                <i className="bi bi-person-badge me-1" /> View Full Profile
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
@@ -364,6 +492,13 @@ export default function SuperAdminOrganizationsSection({
                   {d.active ? 'Suspend Organization' : 'Reactivate Organization'}
                 </button>
               </div>
+            )}
+            {selectedMember && (
+              <SuperAdminMemberProfileModal
+                member={selectedMember}
+                orgName={d.name}
+                onClose={() => setSelectedMember(null)}
+              />
             )}
           </>
         )}

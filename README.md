@@ -319,6 +319,15 @@ Migration `V8__platform_settings.sql` adds `platform_settings` with default non-
 
 All 5 dashboards remain active: **Client Dashboard**, **Employee Dashboard**, **Project Manager Dashboard**, **Organization Admin Dashboard** (CEO + Org Admin), and **Super Admin Dashboard**.
 
+### Three-Portal Architecture (`V10__client_profiles_and_monthly_reports.sql`)
+- **`client_profiles`:** Tracks first-time **Super Admin approval** (`PENDING` | `APPROVED` | `REJECTED` | `SUSPENDED`) for self-registered clients before connecting with organizations.
+- **`monthly_reports`:** Published monthly project progress summaries (`YYYY-MM`) with live task completion counts, highlights, and next steps.
+- **Client Portal Entry:** All-in-one `/client-portal` (Login + Register + Google + direct `/client/dashboard` redirect).
+- **New Endpoints:**
+  - `GET /api/v1/admin/super/client-approvals`, `POST .../approve`, `POST .../reject` (`SUPER_ADMIN`)
+  - `GET /api/v1/client/approval-status`, `GET/POST /api/v1/client/connections`, `GET /api/v1/client/monthly-reports`
+  - `GET/POST /api/v1/organizations/{orgId}/projects/{projectId}/monthly-reports` (`ORGANIZATION_ADMIN` / `PROJECT_MANAGER`)
+
 ### Shared Authentication
 | Method | Endpoint | Access | Description |
 | --- | --- | --- | --- |

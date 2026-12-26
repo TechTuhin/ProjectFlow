@@ -5,6 +5,7 @@ import com.projectflow.auth.AuthDtos.*;
 import com.projectflow.common.Enums.OrgRole;
 import com.projectflow.common.Enums.OrgVerificationStatus;
 import com.projectflow.common.Enums.Role;
+import com.projectflow.common.MaintenanceModeService;
 import com.projectflow.common.TokenHashUtil;
 import com.projectflow.config.AppProperties;
 import com.projectflow.exception.ApiException;
@@ -49,6 +50,7 @@ public class AuthService {
     private final EmailService emailService;
     private final AuditService auditService;
     private final AppProperties appProperties;
+    private final MaintenanceModeService maintenanceModeService;
 
     @Transactional
     public AuthResponse register(RegisterRequest request, String userAgent, String ipAddress) {
@@ -117,6 +119,11 @@ public class AuthService {
         User user = userRepository.findById(principal.getId())
                 .orElseThrow(() -> ApiException.unauthorized("User not found"));
 
+        if (maintenanceModeService.isMaintenanceModeEnabled() && user.getRole() != Role.SUPER_ADMIN) {
+            throw ApiException.serviceUnavailable(
+                    "ProjectFlow is currently undergoing scheduled maintenance. Only Super Admin can sign in right now.");
+        }
+
         // Require email confirmation before an ORGANIZATION_ADMIN can sign into a pending organization
         if (appProperties.getAuth().isRequireEmailVerification()
                 && user.getRole() == Role.ORGANIZATION_ADMIN
@@ -167,6 +174,10 @@ public class AuthService {
         if (!user.isActive()) {
             refreshTokenRepository.revokeAllForUser(user.getId(), Instant.now());
             throw ApiException.forbidden("Account is disabled");
+        }
+        if (maintenanceModeService.isMaintenanceModeEnabled() && user.getRole() != Role.SUPER_ADMIN) {
+            throw ApiException.serviceUnavailable(
+                    "ProjectFlow is currently undergoing scheduled maintenance. Please try again shortly.");
         }
 
         AuthResponse response = issueTokens(user, existing.getFamilyId(), userAgent, ipAddress);

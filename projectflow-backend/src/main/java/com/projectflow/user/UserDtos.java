@@ -23,9 +23,14 @@ public final class UserDtos {
     public static class UserResponse {
         private UUID id;
         private String email;
+        private String username;
         private String fullName;
         private Role role;
         private String jobTitle;
+        private String designation;
+        private String phoneNumber;
+        private String address;
+        private String bio;
         private String avatarUrl;
         private String themePreference;
         private boolean active;
@@ -37,9 +42,14 @@ public final class UserDtos {
             return UserResponse.builder()
                     .id(user.getId())
                     .email(user.getEmail())
+                    .username(user.getUsername())
                     .fullName(user.getFullName())
                     .role(user.getRole())
                     .jobTitle(user.getJobTitle())
+                    .designation(user.getDesignation() != null ? user.getDesignation() : user.getJobTitle())
+                    .phoneNumber(user.getPhoneNumber())
+                    .address(user.getAddress())
+                    .bio(user.getBio())
                     .avatarUrl(user.getAvatarUrl())
                     .themePreference(user.getThemePreference())
                     .active(user.isActive())

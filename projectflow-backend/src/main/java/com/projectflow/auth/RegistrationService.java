@@ -3,7 +3,10 @@ package com.projectflow.auth;
 import com.projectflow.audit.AuditService;
 import com.projectflow.auth.AuthDtos.AuthResponse;
 import com.projectflow.auth.RegistrationDtos.*;
+import com.projectflow.client.ClientProfile;
+import com.projectflow.client.ClientProfileRepository;
 import com.projectflow.common.Enums.*;
+import com.projectflow.common.MaintenanceModeService;
 import com.projectflow.common.TokenHashUtil;
 import com.projectflow.config.AppProperties;
 import com.projectflow.exception.ApiException;
@@ -37,6 +40,7 @@ public class RegistrationService {
     private final OrganizationMemberRepository memberRepository;
     private final OrganizationInvitationRepository invitationRepository;
     private final ClientOrganizationAccessRepository clientAccessRepository;
+    private final ClientProfileRepository clientProfileRepository;
     private final EmailVerificationTokenRepository verificationTokenRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final OrganizationAccessService orgAccessService;
@@ -47,6 +51,7 @@ public class RegistrationService {
     private final AuditService auditService;
     private final AppProperties appProperties;
     private final GoogleTokenVerifier googleTokenVerifier;
+    private final MaintenanceModeService maintenanceModeService;
 
     // ---------------------------------------------------------
     // A. ORGANIZATION REGISTRATION
@@ -464,6 +469,16 @@ public class RegistrationService {
             orgName = org.getName();
             accessStatus = ClientAccessStatus.APPROVED;
 
+            clientProfileRepository.save(ClientProfile.builder()
+                    .userId(client.getId())
+                    .companyName(trimOrNull(req.getCompanyName()))
+                    .phoneNumber(trimOrNull(req.getPhoneNumber()))
+                    .country(req.getCountry().trim())
+                    .approvalStatus("APPROVED")
+                    .approvedBy(inv.getCreatedBy())
+                    .approvedAt(Instant.now())
+                    .build());
+
             clientAccessRepository.save(ClientOrganizationAccess.builder()
                     .organizationId(org.getId())
                     .clientUserId(client.getId())
@@ -476,6 +491,14 @@ public class RegistrationService {
             inv.setAcceptedAt(Instant.now());
             inv.setAcceptedBy(client.getId());
             invitationRepository.save(inv);
+        } else {
+            clientProfileRepository.save(ClientProfile.builder()
+                    .userId(client.getId())
+                    .companyName(trimOrNull(req.getCompanyName()))
+                    .phoneNumber(trimOrNull(req.getPhoneNumber()))
+                    .country(req.getCountry().trim())
+                    .approvalStatus("PENDING")
+                    .build());
         }
 
         String rawVerify = createVerificationToken(client, null);
@@ -644,6 +667,10 @@ public class RegistrationService {
                     .active(true)
                     .lastLoginAt(Instant.now())
                     .build());
+        }
+        if (maintenanceModeService.isMaintenanceModeEnabled() && user.getRole() != Role.SUPER_ADMIN) {
+            throw ApiException.serviceUnavailable(
+                    "ProjectFlow is currently undergoing scheduled maintenance. Only Super Admin can sign in right now.");
         }
         user.setLastLoginAt(Instant.now());
         userRepository.save(user);

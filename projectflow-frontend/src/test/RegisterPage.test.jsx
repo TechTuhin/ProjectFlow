@@ -36,7 +36,7 @@ describe('RegisterPage (Three Registration Systems)', () => {
     expect(screen.getByText(/Choose how you want to use ProjectFlow/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Register Organization/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Register as Employee/i })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Register as Client/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Register as Client/i })).toBeInTheDocument();
     expect(screen.getByText('Organization Admin')).toBeInTheDocument();
     expect(screen.getByText('Employee / Invited Role')).toBeInTheDocument();
     // Google sign-in must NOT appear on the selection screen

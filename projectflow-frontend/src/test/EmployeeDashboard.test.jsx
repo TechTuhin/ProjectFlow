@@ -7,11 +7,30 @@ import EmployeeDashboardPage from '../features/employee/EmployeeDashboardPage';
 const mockSubmitTask = vi.fn().mockResolvedValue({ id: 'task-1', status: 'SUBMITTED' });
 const mockCreateJoinRequest = vi.fn().mockResolvedValue({ id: 'jr-1', status: 'PENDING' });
 
+vi.mock('../context/AuthContext', () => ({
+  useAuth: () => ({ user: { fullName: 'Jordan Emp', role: 'EMPLOYEE' }, refreshProfile: vi.fn().mockResolvedValue({}) }),
+}));
+
 vi.mock('../context/OrgContext', () => ({
-  useOrg: () => ({ activeOrgId: 'org-1' }),
+  useOrg: () => ({ activeOrgId: 'org-1', activeOrg: { id: 'org-1', myRole: 'EMPLOYEE' } }),
+}));
+
+vi.mock('../context/ThemeContext', () => ({
+  useTheme: () => ({ theme: 'light', setTheme: vi.fn() }),
 }));
 
 vi.mock('../api/services', () => ({
+  profileApi: {
+    get: vi.fn().mockResolvedValue({
+      id: 'emp-1', email: 'emp@test.com', fullName: 'Jordan Emp', role: 'EMPLOYEE',
+      authProvider: 'LOCAL', emailVerified: true, active: true, storageProvider: 'LOCAL',
+      organizationDetails: { id: 'org-1', name: 'Acme', verificationStatus: 'ACTIVE', myRole: 'EMPLOYEE' },
+      roleSummary: { assignedProjectsCount: 2, assignedTasksCount: 5, completedTasksCount: 1, onTimeRate: 100 },
+    }),
+    sessions: vi.fn().mockResolvedValue([]),
+    loginHistory: vi.fn().mockResolvedValue([]),
+    photoBlob: vi.fn(),
+  },
   employeeApi: {
     dashboard: vi.fn().mockResolvedValue({
       totalAssignedProjects: 2,
@@ -109,7 +128,7 @@ describe('EmployeeDashboardPage', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Account Details (Read-only)')).toBeInTheDocument();
-      expect(screen.getByText('EMPLOYEE')).toBeInTheDocument();
+      expect(screen.getAllByText('Employee').length).toBeGreaterThan(0);
     });
 
     fireEvent.click(screen.getByRole('tab', { name: /Task Calendar/i }));

@@ -174,6 +174,7 @@ public final class Enums {
     }
 
     public enum AiFeatureType {
+        GENERAL_CHAT,
         TASK_DESCRIPTION,
         BREAK_INTO_SUBTASKS,
         PROJECT_SUMMARY,

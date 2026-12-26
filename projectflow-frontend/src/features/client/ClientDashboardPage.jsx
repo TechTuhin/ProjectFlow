@@ -1,35 +1,39 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { clientApi } from '../../api/services';
 import { extractErrorMessage } from '../../api/axiosClient';
+import { useAuth } from '../../context/AuthContext';
 import { LoadingSpinner } from '../../components/UiBits';
+import ProfileAccountSettings from '../../components/profile/ProfileAccountSettings';
 import ClientOverviewSection from './ClientOverviewSection';
-import { ClientProposalsSection, ClientRequestsSection, DiscoverOrgsSection } from './ClientDiscoveryRequestsSections';
+import { ClientConnectionsSection, ClientMonthlyReportsSection } from './ClientConnectionsReportsSections';
+import { ClientProposalsSection, ClientRequestsSection } from './ClientDiscoveryRequestsSections';
 import {
   ClientDeliverablesSection,
   ClientFilesSection,
   ClientMeetingsSection,
   ClientMessagesSection,
-  ClientProfileSection,
   ClientProjectsSection,
 } from './ClientProjectsWorkSections';
 
 const TABS = [
   { key: 'dashboard', label: 'Overview', icon: 'bi-speedometer2' },
-  { key: 'organizations', label: 'Discover Organizations', icon: 'bi-buildings' },
+  { key: 'connections', label: 'Org Connections', icon: 'bi-diagram-3' },
   { key: 'requests', label: 'My Requests', icon: 'bi-send' },
   { key: 'proposals', label: 'Proposals', icon: 'bi-envelope-open' },
   { key: 'projects', label: 'My Projects', icon: 'bi-kanban' },
+  { key: 'reports', label: 'Monthly Reports', icon: 'bi-file-earmark-bar-graph' },
   { key: 'deliverables', label: 'Deliverables', icon: 'bi-box-seam' },
   { key: 'messages', label: 'Messages', icon: 'bi-chat-dots' },
   { key: 'files', label: 'Files', icon: 'bi-paperclip' },
   { key: 'meetings', label: 'Meetings', icon: 'bi-calendar-event' },
-  { key: 'profile', label: 'My Profile', icon: 'bi-person-badge' },
+  { key: 'profile', label: 'Profile & Settings', icon: 'bi-person-badge' },
 ];
 
 export default function ClientDashboardPage() {
   const { section } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth() || {};
   const activeTab = section && TABS.some((t) => t.key === section) ? section : 'dashboard';
 
   const [loading, setLoading] = useState(true);
@@ -44,6 +48,9 @@ export default function ClientDashboardPage() {
   const [files, setFiles] = useState([]);
   const [meetings, setMeetings] = useState([]);
   const [profile, setProfile] = useState(null);
+  const [approvalInfo, setApprovalInfo] = useState(null);
+  const [connections, setConnections] = useState([]);
+  const [monthlyReports, setMonthlyReports] = useState([]);
 
   const [preselectedOrgId, setPreselectedOrgId] = useState('');
   const [selectedProject, setSelectedProject] = useState(null);
@@ -52,7 +59,8 @@ export default function ClientDashboardPage() {
     setLoading(true);
     setError('');
     try {
-      const [dash, orgs, reqs, props, projs, dlvs, fls, mtgs, prof] = await Promise.all([
+      const safe = (fn, fallback) => (fn ? fn().catch(() => fallback) : Promise.resolve(fallback));
+      const [dash, orgs, reqs, props, projs, dlvs, fls, mtgs, prof, appInfo, conns, mReports] = await Promise.all([
         clientApi.dashboard(),
         clientApi.organizations(),
         clientApi.requests(),
@@ -62,6 +70,9 @@ export default function ClientDashboardPage() {
         clientApi.files(),
         clientApi.meetings(),
         clientApi.profile(),
+        safe(clientApi.approvalStatus, null),
+        safe(clientApi.connections, []),
+        safe(clientApi.monthlyReports, []),
       ]);
       setSummary(dash);
       setOrganizations(orgs || []);
@@ -72,6 +83,9 @@ export default function ClientDashboardPage() {
       setFiles(fls || []);
       setMeetings(mtgs || []);
       setProfile(prof);
+      setApprovalInfo(appInfo);
+      setConnections(conns || []);
+      setMonthlyReports(mReports || []);
     } catch (err) {
       setError(extractErrorMessage(err, 'Unable to load Client Dashboard.'));
     } finally {
@@ -123,7 +137,8 @@ export default function ClientDashboardPage() {
     }
   };
 
-  if (loading) return <LoadingSpinner label="Loading client & marketing workspace..." />;
+  if (section === 'organizations') return <Navigate to="/client/connections" replace />;
+  if (loading) return <LoadingSpinner label="Loading client workspace..." />;
 
   const activeLabel = TABS.find((t) => t.key === activeTab)?.label || 'Overview';
 
@@ -132,7 +147,7 @@ export default function ClientDashboardPage() {
       <div className="pf-dash-hero mb-3">
         <div>
           <div className="pf-breadcrumb">
-            <span className="pf-breadcrumb-root">Client / Marketing Manager</span>
+            <span className="pf-breadcrumb-root">{user?.role === 'MARKETING_MANAGER' ? 'Marketing Manager' : 'Client'}</span>
             <span>/</span>
             <span>{activeLabel}</span>
           </div>
@@ -145,6 +160,17 @@ export default function ClientDashboardPage() {
 
       {error && <div className="alert alert-danger py-2 small rounded-3">{error}</div>}
       {notice && <div className="alert alert-success py-2 small rounded-3">{notice}</div>}
+      {approvalInfo?.approvalStatus && approvalInfo.approvalStatus !== 'APPROVED' && (
+        <div
+          className="pf-card p-3 mb-3 small"
+          style={{ borderLeft: '3px solid var(--pf-gold)', background: 'rgba(201, 154, 46, 0.08)' }}
+        >
+          <strong>Account Status: {approvalInfo.approvalStatus}</strong> —{' '}
+          {approvalInfo.approvalStatus === 'PENDING'
+            ? 'Your Client Portal account is awaiting first-time Super Admin approval before you can connect with organizations.'
+            : approvalInfo.reviewNote || 'Please contact platform support for details.'}
+        </div>
+      )}
 
       <div className="pf-section-tabs mb-3" role="tablist" aria-label="Client dashboard sections">
         {TABS.map((t) => (
@@ -172,15 +198,21 @@ export default function ClientDashboardPage() {
           onOpenProject={openProjectDetail}
         />
       )}
-      {activeTab === 'organizations' && (
-        <DiscoverOrgsSection
+      {activeTab === 'connections' && (
+        <ClientConnectionsSection
           organizations={organizations}
-          onStartRequest={(orgId) => {
+          connections={connections}
+          approvalStatus={approvalInfo?.approvalStatus}
+          onRequestConnection={(orgId, note) =>
+            runAction(() => clientApi.requestConnection(orgId, note), 'Organization connection request submitted.')
+          }
+          onStartProject={(orgId) => {
             setPreselectedOrgId(orgId);
             navigate('/client/requests');
           }}
         />
       )}
+      {activeTab === 'reports' && <ClientMonthlyReportsSection reports={monthlyReports} />}
       {activeTab === 'requests' && (
         <ClientRequestsSection
           organizations={organizations}
@@ -217,7 +249,7 @@ export default function ClientDashboardPage() {
       {activeTab === 'messages' && <ClientMessagesSection projects={projects} />}
       {activeTab === 'files' && <ClientFilesSection files={files} />}
       {activeTab === 'meetings' && <ClientMeetingsSection meetings={meetings} />}
-      {activeTab === 'profile' && <ClientProfileSection profile={profile} onSaved={setProfile} />}
+      {activeTab === 'profile' && <ProfileAccountSettings embedded onProfileUpdated={setProfile} />}
     </div>
   );
 }

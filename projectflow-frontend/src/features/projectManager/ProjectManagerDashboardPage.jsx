@@ -4,6 +4,7 @@ import { pmApi } from '../../api/services';
 import { useOrg } from '../../context/OrgContext';
 import { extractErrorMessage } from '../../api/axiosClient';
 import { EmptyState, LoadingSpinner } from '../../components/UiBits';
+import ProfileAccountSettings from '../../components/profile/ProfileAccountSettings';
 import PmOverviewSection from './PmOverviewSection';
 import { PmProjectsSection, PmRequestsSection } from './PmProjectsRequestsSections';
 import { PmDeliverablesSection, PmMilestonesSection, PmTasksSection, PmTeamSection } from './PmExecutionSections';
@@ -19,6 +20,7 @@ const TABS = [
   { key: 'deliverables', label: 'Deliverables', icon: 'bi-box-seam' },
   { key: 'calendar', label: 'Calendar', icon: 'bi-calendar3' },
   { key: 'reports', label: 'Reports', icon: 'bi-graph-up' },
+  { key: 'profile', label: 'Profile & Settings', icon: 'bi-person-badge' },
 ];
 
 export default function ProjectManagerDashboardPage() {
@@ -249,6 +251,7 @@ export default function ProjectManagerDashboardPage() {
       )}
       {activeTab === 'calendar' && <PmCalendarSection items={calendarItems} />}
       {activeTab === 'reports' && <PmReportsSection reports={reports} />}
+      {activeTab === 'profile' && <ProfileAccountSettings embedded />}
     </div>
   );
 }

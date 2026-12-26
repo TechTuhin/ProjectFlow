@@ -20,6 +20,14 @@ api.interceptors.request.use((config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
+  if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
+    if (typeof config.headers?.delete === 'function') {
+      config.headers.delete('Content-Type');
+    } else if (config.headers) {
+      delete config.headers['Content-Type'];
+      delete config.headers['content-type'];
+    }
+  }
   return config;
 });
 
@@ -37,6 +45,21 @@ const flushQueue = (error, token = null) => {
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
+    if (error.response?.status === 503 && error.response?.data?.data?.maintenanceMode) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('pf:maintenance', {
+            detail: {
+              maintenanceMode: true,
+              supportEmail: error.response.data.data.supportEmail || 'support@projectflow.local',
+              message: error.response.data.message,
+            },
+          })
+        );
+      }
+      return Promise.reject(error);
+    }
+
     const original = error.config;
     const isAuthEndpoint =
       original?.url?.includes('/auth/login') ||

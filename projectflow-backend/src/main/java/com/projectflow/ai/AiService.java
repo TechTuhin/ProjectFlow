@@ -19,8 +19,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -86,7 +88,35 @@ public class AiService {
         }
 
         String systemPrompt = systemPromptFor(request.getFeatureType());
-        LlmResult result = llmClient.generate(request.getFeatureType(), systemPrompt, context.toString());
+        boolean isGeneralChat = request.getFeatureType() == AiFeatureType.GENERAL_CHAT;
+        String storedPrompt = isGeneralChat
+                ? (request.getAdditionalInstructions() != null ? request.getAdditionalInstructions().trim() : "")
+                : context.toString();
+
+        LlmResult result;
+        if (isGeneralChat) {
+            String effectiveSystem = systemPrompt;
+            if (!context.isEmpty()) {
+                effectiveSystem = systemPrompt + "\n\nOptional Workspace Context:\n" + context;
+            }
+            List<Map<String, String>> turns = new ArrayList<>();
+            if (request.getConversationHistory() != null) {
+                request.getConversationHistory().stream()
+                        .filter(t -> t != null && t.getContent() != null && !t.getContent().isBlank())
+                        .skip(Math.max(0, request.getConversationHistory().size() - 16))
+                        .forEach(t -> {
+                            String role = "assistant".equalsIgnoreCase(t.getRole()) ? "assistant" : "user";
+                            turns.add(Map.of("role", role, "content", t.getContent().trim()));
+                        });
+            }
+            String userMessage = request.getAdditionalInstructions() != null && !request.getAdditionalInstructions().isBlank()
+                    ? request.getAdditionalInstructions().trim()
+                    : context.toString();
+            turns.add(Map.of("role", "user", "content", userMessage));
+            result = llmClient.chat(effectiveSystem, turns);
+        } else {
+            result = llmClient.generate(request.getFeatureType(), systemPrompt, context.toString());
+        }
 
         AiGeneration gen = AiGeneration.builder()
                 .organizationId(orgId)
@@ -94,10 +124,10 @@ public class AiService {
                 .taskId(request.getTaskId())
                 .requestedBy(SecurityUtils.currentUserId())
                 .featureType(request.getFeatureType())
-                .prompt(context.toString())
+                .prompt(storedPrompt)
                 .responseText(result.content())
                 .structuredOutput(result.content())
-                .status(AiGenerationStatus.PENDING_APPROVAL)
+                .status(isGeneralChat ? AiGenerationStatus.APPROVED : AiGenerationStatus.PENDING_APPROVAL)
                 .modelUsed(result.modelUsed())
                 .build();
         gen = generationRepository.save(gen);
@@ -196,6 +226,10 @@ public class AiService {
 
     private String systemPromptFor(AiFeatureType type) {
         return switch (type) {
+            case GENERAL_CHAT -> "You are ProjectFlow AI, a versatile, helpful assistant inside the ProjectFlow workspace. "
+                    + "Help the user with ANY question or task — coding, debugging, writing emails, drafting documents, "
+                    + "planning, brainstorming, math, research, explanations, career help, and ProjectFlow workflows. "
+                    + "Be clear, structured, accurate, and concise. When workspace context is included, use it accurately.";
             case TASK_DESCRIPTION -> "You are a senior software project manager. Write a crisp, actionable task description with objectives, steps, and acceptance criteria.";
             case BREAK_INTO_SUBTASKS -> "Return a concise bulleted list of 4 to 8 concrete subtasks, one per line starting with '- '.";
             case PROJECT_SUMMARY -> "Write a clear executive summary of the project status, progress, risks, and recommended next steps.";
@@ -218,6 +252,12 @@ public class AiService {
     // --- DTOs ---
 
     @Data
+    public static class ChatTurn {
+        private String role; // user | assistant
+        private String content;
+    }
+
+    @Data
     public static class AiGenerateRequest {
         @NotNull(message = "Feature type is required")
         private AiFeatureType featureType;
@@ -225,6 +265,7 @@ public class AiService {
         private UUID taskId;
         private UUID chatRoomId;
         private String additionalInstructions;
+        private List<ChatTurn> conversationHistory;
     }
 
     @Data
@@ -243,6 +284,7 @@ public class AiService {
         private UUID taskId;
         private UUID requestedBy;
         private AiFeatureType featureType;
+        private String prompt;
         private String responseText;
         private AiGenerationStatus status;
         private String modelUsed;
@@ -257,6 +299,7 @@ public class AiService {
                     .taskId(g.getTaskId())
                     .requestedBy(g.getRequestedBy())
                     .featureType(g.getFeatureType())
+                    .prompt(g.getFeatureType() == AiFeatureType.GENERAL_CHAT ? g.getPrompt() : null)
                     .responseText(g.getResponseText())
                     .status(g.getStatus())
                     .modelUsed(g.getModelUsed())

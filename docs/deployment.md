@@ -32,33 +32,18 @@
 - Grant the EC2 IAM role `ses:SendEmail` permission.
 - Configure `EMAIL_PROVIDER=ses`, `EMAIL_FROM=<verified-email>`, `AWS_REGION=<region>`.
 
-### Backend — AWS (EC2 Docker / App Runner / ECS)
-- Build and run the multi-stage image from `projectflow-backend/Dockerfile`:
+### Backend — AWS EC2 Ubuntu (Production `docker-compose.prod.yml`)
+- The development `docker-compose.yml` stays untouched for local work.
+- For AWS EC2 Ubuntu with **AWS RDS PostgreSQL 17.7**, use **`docker-compose.prod.yml`** (no local PostgreSQL container, hardened Nginx reverse proxy at `nginx/nginx.prod.conf`, private `backend:8080`, persistent `backend_uploads` volume, healthchecks, memory limits, and log rotation):
   ```bash
-  docker build -t projectflow-backend:latest ./projectflow-backend
-  docker run -d --name projectflow-backend -p 8080:8080 --env-file .env projectflow-backend:latest
+  cp .env.prod.example .env.prod
+  nano .env.prod   # fill in real RDS, JWT_SECRET, Brevo, Google & domain values
+  docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+  docker compose -f docker-compose.prod.yml ps
   ```
-- Place an Application Load Balancer (HTTPS via ACM) or Nginx+Certbot in front of port `8080`, forwarding WebSocket upgrade headers for `/api/v1/ws`.
-- Required production environment variables:
-  ```env
-  SPRING_PROFILES_ACTIVE=prod
-  DB_URL=jdbc:postgresql://<your-rds-endpoint>.rds.amazonaws.com:5432/projectflow?sslmode=require
-  DB_USERNAME=projectflow
-  DB_PASSWORD=<strong-password>
-  JWT_SECRET=<at-least-64-random-characters>
-  FRONTEND_URL=https://<your-app>.vercel.app
-  CORS_ALLOWED_ORIGINS=https://<your-app>.vercel.app,https://*.vercel.app
-  AUTH_COOKIE_SECURE=true
-  AUTH_COOKIE_SAMESITE=None
-  EMAIL_PROVIDER=brevo
-  BREVO_API_KEY=<your-brevo-api-key>
-  EMAIL_FROM=<verified-sender-email>
-  GOOGLE_CLIENT_ID=<your-google-client-id>
-  GOOGLE_CLIENT_SECRET=<your-google-client-secret>
-  SUPER_ADMIN_EMAIL=<your-super-admin-email>
-  SUPER_ADMIN_PASSWORD=<strong-super-admin-password>
-  ```
-- `SecurityConfig` and `WebSocketConfig` use `setAllowedOriginPatterns`, so both exact Vercel domains and `https://*.vercel.app` preview URLs work cleanly.
+- Place an **AWS Application Load Balancer (HTTPS via ACM)** (recommended) or host Nginx + Certbot in front of EC2 port `80` (`HTTP_PORT=80`), forwarding WebSocket upgrade headers for `/api/v1/ws`.
+- If running **both** React and API on EC2 through `nginx.prod.conf`, set `VITE_API_BASE_URL=/api/v1`, `VITE_WS_URL=/api/v1/ws`, and `AUTH_COOKIE_SAMESITE=Lax`.
+- If hosting React separately on **Vercel**, set `AUTH_COOKIE_SAMESITE=None`, `AUTH_COOKIE_SECURE=true`, `FRONTEND_URL=https://<your-app>.vercel.app`, and `CORS_ALLOWED_ORIGINS=https://<your-app>.vercel.app,https://*.vercel.app`.
 
 ### Monitoring — AWS CloudWatch
 - The `prod` profile emits structured JSON logs to `stdout` (including `traceId` / `X-Request-Id`).

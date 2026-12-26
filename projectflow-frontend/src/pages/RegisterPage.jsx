@@ -50,6 +50,13 @@ const REGISTRATION_CHOICES = [
     description: 'Join via invitation or request an organization role after login.',
     icon: 'bi-people',
   },
+  {
+    key: 'client',
+    title: 'Register as Client',
+    badge: 'Client Portal · Super Admin Approved',
+    description: 'Open the Client Portal to register, connect with organizations, and track projects.',
+    icon: 'bi-briefcase',
+  },
 ];
 
 function computePasswordStrength(password = '') {
@@ -352,6 +359,10 @@ export default function RegisterPage() {
   }, [initialInvite, selectedType, setValue, validateInvitationCode]);
 
   const handleSelectType = (type) => {
+    if (type === 'client') {
+      navigate('/client/register');
+      return;
+    }
     setSelectedType(type);
     setApiError('');
     setSuccessData(null);

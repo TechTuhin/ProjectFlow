@@ -1,15 +1,24 @@
 import React, { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useAuth } from '../context/AuthContext';
+import { useOrg } from '../context/OrgContext';
 import { useTheme } from '../context/ThemeContext';
 import { userApi } from '../api/services';
 import { extractErrorMessage } from '../api/axiosClient';
+import ProfileAccountSettings, { PROFILE_ELIGIBLE_ROLES } from '../components/profile/ProfileAccountSettings';
 
 export default function SettingsPage() {
   const { user, refreshProfile } = useAuth();
+  const { activeOrg } = useOrg() || {};
   const { theme, setTheme } = useTheme();
   const [profileMsg, setProfileMsg] = useState({ type: '', text: '' });
   const [pwdMsg, setPwdMsg] = useState({ type: '', text: '' });
+
+  const effectiveRole = user?.role === 'CLIENT' ? 'CLIENT' : (activeOrg?.myRole || user?.role);
+  const isExcludedAdmin = user?.role === 'SUPER_ADMIN'
+    || user?.role === 'ORGANIZATION_ADMIN'
+    || (user?.role !== 'CLIENT' && activeOrg?.myRole === 'ORGANIZATION_ADMIN');
+  const useCommonProfile = !isExcludedAdmin && PROFILE_ELIGIBLE_ROLES.includes(effectiveRole);
 
   const profileForm = useForm({
     defaultValues: {
@@ -20,6 +29,10 @@ export default function SettingsPage() {
     },
   });
   const pwdForm = useForm();
+
+  if (useCommonProfile) {
+    return <ProfileAccountSettings />;
+  }
 
   const onSaveProfile = async (values) => {
     setProfileMsg({ type: '', text: '' });

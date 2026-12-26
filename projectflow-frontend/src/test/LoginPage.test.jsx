@@ -22,6 +22,9 @@ vi.mock('../api/services', () => ({
   authApi: {
     googleConfig: vi.fn().mockResolvedValue({ enabled: false, clientId: '' }),
   },
+  systemApi: {
+    status: vi.fn().mockResolvedValue({ maintenanceMode: false }),
+  },
 }));
 
 describe('LoginPage', () => {
@@ -40,8 +43,7 @@ describe('LoginPage', () => {
 
     expect(screen.getByRole('tab', { name: /User/i })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Admin/i })).toBeInTheDocument();
-    expect(screen.getByText(/Sign in to access your workspace/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Client/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Sign in as Employee, Organization, or Client/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: /Admin/i }));
     expect(screen.getByText('Admin Portal')).toBeInTheDocument();
@@ -97,6 +99,10 @@ describe('LoginPage', () => {
     mockLogin.mockResolvedValueOnce({ user: { role: 'CEO' } });
     fireEvent.click(screen.getByRole('button', { name: /^Sign in/i }));
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/executive/dashboard'));
+
+    mockLogin.mockResolvedValueOnce({ user: { role: 'CLIENT' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Sign in/i }));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/client/dashboard'));
 
     mockLogin.mockResolvedValueOnce({ user: { role: 'SUPER_ADMIN' } });
     fireEvent.click(screen.getByRole('button', { name: /^Sign in/i }));

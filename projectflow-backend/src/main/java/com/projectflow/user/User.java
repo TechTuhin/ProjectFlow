@@ -37,6 +37,18 @@ public class User {
     @Column(name = "job_title", length = 120)
     private String jobTitle;
 
+    @Column(name = "username", unique = true, length = 60)
+    private String username;
+
+    @Column(name = "designation", length = 120)
+    private String designation;
+
+    @Column(name = "address", columnDefinition = "TEXT")
+    private String address;
+
+    @Column(name = "bio", columnDefinition = "TEXT")
+    private String bio;
+
     @Column(name = "phone_number", length = 40)
     private String phoneNumber;
 
@@ -59,6 +71,12 @@ public class User {
 
     @Column(name = "avatar_url", length = 512)
     private String avatarUrl;
+
+    @Column(name = "avatar_storage_key", length = 512)
+    private String avatarStorageKey;
+
+    @Column(name = "avatar_storage_provider", length = 20)
+    private String avatarStorageProvider;
 
     @Column(name = "theme_preference", nullable = false, length = 20)
     @Builder.Default

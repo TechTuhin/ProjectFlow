@@ -4,6 +4,7 @@ import com.projectflow.admin.AdminService.NameValueMetric;
 import com.projectflow.audit.AuditService;
 import com.projectflow.audit.AuditService.AuditLogResponse;
 import com.projectflow.common.Enums.*;
+import com.projectflow.common.MaintenanceModeService;
 import com.projectflow.config.AppProperties;
 import com.projectflow.exception.ApiException;
 import com.projectflow.organization.*;
@@ -12,10 +13,12 @@ import com.projectflow.project.ProjectMember;
 import com.projectflow.project.ProjectMemberRepository;
 import com.projectflow.project.ProjectRepository;
 import com.projectflow.security.SecurityUtils;
+import com.projectflow.storage.FileStorageService;
 import com.projectflow.task.TaskRepository;
 import com.projectflow.user.User;
 import com.projectflow.user.UserRepository;
 import lombok.*;
+import org.springframework.core.io.Resource;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,6 +55,10 @@ public class SuperAdminService {
     private final AuditService auditService;
     private final PlatformSettingRepository settingRepository;
     private final AppProperties appProperties;
+    private final FileStorageService fileStorageService;
+    private final MaintenanceModeService maintenanceModeService;
+
+    public record UserPhotoPayload(Resource resource, String contentType) {}
 
     @Transactional(readOnly = true)
     public SuperAdminAnalyticsResponse getAnalytics() {
@@ -150,10 +157,18 @@ public class SuperAdminService {
                     return FullOrgMember.builder()
                             .userId(m.getUserId())
                             .fullName(u != null ? u.getFullName() : "Unknown")
+                            .username(u != null ? u.getUsername() : null)
                             .email(u != null ? u.getEmail() : "")
+                            .phoneNumber(u != null ? u.getPhoneNumber() : null)
+                            .address(u != null ? u.getAddress() : null)
+                            .country(u != null ? u.getCountry() : null)
+                            .bio(u != null ? u.getBio() : null)
                             .role(m.getRole() != null ? m.getRole().name() : "EMPLOYEE")
                             .jobTitle(u != null ? u.getJobTitle() : null)
+                            .designation(u != null ? (StringUtils.hasText(u.getDesignation()) ? u.getDesignation() : u.getJobTitle()) : null)
                             .department(u != null ? u.getDepartment() : null)
+                            .avatarUrl(u != null ? u.getAvatarUrl() : null)
+                            .hasStoredPhoto(u != null && StringUtils.hasText(u.getAvatarStorageKey()))
                             .active(u != null && u.isActive())
                             .joinedAt(m.getJoinedAt())
                             .build();
@@ -349,12 +364,19 @@ public class SuperAdminService {
         return SafeUserDetailResponse.builder()
                 .id(user.getId())
                 .fullName(user.getFullName())
+                .username(user.getUsername())
                 .email(user.getEmail())
                 .role(user.getRole() != null ? user.getRole().name() : "EMPLOYEE")
                 .jobTitle(user.getJobTitle())
+                .designation(StringUtils.hasText(user.getDesignation()) ? user.getDesignation() : user.getJobTitle())
                 .department(user.getDepartment())
                 .companyName(user.getCompanyName())
+                .phoneNumber(user.getPhoneNumber())
                 .country(user.getCountry())
+                .address(user.getAddress())
+                .bio(user.getBio())
+                .avatarUrl(user.getAvatarUrl())
+                .hasStoredPhoto(StringUtils.hasText(user.getAvatarStorageKey()))
                 .authProvider(user.getAuthProvider() != null ? user.getAuthProvider().name() : "LOCAL")
                 .active(user.isActive())
                 .emailVerified(user.isEmailVerified())
@@ -362,6 +384,60 @@ public class SuperAdminService {
                 .createdAt(user.getCreatedAt())
                 .memberships(orgRows)
                 .build();
+    }
+
+    @Transactional
+    public void deleteUser(UUID userId) {
+        UUID actorId = SecurityUtils.currentUserId();
+        if (actorId.equals(userId)) {
+            throw ApiException.badRequest("You cannot delete your own Super Admin account.");
+        }
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> ApiException.notFound("User not found"));
+        if (user.getRole() == Role.SUPER_ADMIN) {
+            throw ApiException.forbidden("Super Admin accounts cannot be deleted from this console.");
+        }
+
+        String deletedEmail = user.getEmail();
+        String deletedName = user.getFullName();
+        String deletedRole = user.getRole() != null ? user.getRole().name() : "USER";
+        String photoKey = user.getAvatarStorageKey();
+
+        userRepository.delete(user);
+        userRepository.flush();
+
+        if (StringUtils.hasText(photoKey)) {
+            try {
+                fileStorageService.delete(photoKey);
+            } catch (Exception ignored) {
+                // Non-fatal storage cleanup
+            }
+        }
+
+        auditService.log(null, actorId, SecurityUtils.currentUser().getEmail(),
+                "ADMIN_USER_DELETED", "USER", userId,
+                "Deleted registered user '" + deletedName + "' (" + deletedEmail + ", role=" + deletedRole + ")",
+                null);
+    }
+
+    @Transactional(readOnly = true)
+    public UserPhotoPayload getUserPhoto(UUID userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> ApiException.notFound("User not found"));
+        if (!StringUtils.hasText(user.getAvatarStorageKey())) {
+            throw ApiException.notFound("User has no uploaded profile photo");
+        }
+        Resource resource = fileStorageService.load(user.getAvatarStorageKey());
+        String lower = user.getAvatarStorageKey().toLowerCase(Locale.ROOT);
+        String contentType = "image/jpeg";
+        if (lower.endsWith(".png")) contentType = "image/png";
+        else if (lower.endsWith(".webp")) contentType = "image/webp";
+        else if (lower.endsWith(".gif")) contentType = "image/gif";
+        else if (lower.endsWith(".bmp")) contentType = "image/bmp";
+        else if (lower.endsWith(".avif")) contentType = "image/avif";
+        else if (lower.endsWith(".heic")) contentType = "image/heic";
+        else if (lower.endsWith(".heif")) contentType = "image/heif";
+        return new UserPhotoPayload(resource, contentType);
     }
 
     @Transactional(readOnly = true)
@@ -460,6 +536,7 @@ public class SuperAdminService {
                         + ", requireEmailVerification=" + req.isRequireEmailVerification() + ")",
                 null);
 
+        maintenanceModeService.invalidateCache();
         return getPlatformSettings();
     }
 
@@ -560,10 +637,18 @@ public class SuperAdminService {
     public static class FullOrgMember {
         private UUID userId;
         private String fullName;
+        private String username;
         private String email;
+        private String phoneNumber;
+        private String address;
+        private String country;
+        private String bio;
         private String role;
         private String jobTitle;
+        private String designation;
         private String department;
+        private String avatarUrl;
+        private boolean hasStoredPhoto;
         private boolean active;
         private Instant joinedAt;
     }
@@ -621,12 +706,19 @@ public class SuperAdminService {
     public static class SafeUserDetailResponse {
         private UUID id;
         private String fullName;
+        private String username;
         private String email;
         private String role;
         private String jobTitle;
+        private String designation;
         private String department;
         private String companyName;
+        private String phoneNumber;
         private String country;
+        private String address;
+        private String bio;
+        private String avatarUrl;
+        private boolean hasStoredPhoto;
         private String authProvider;
         private boolean active;
         private boolean emailVerified;

@@ -27,8 +27,8 @@ export default function ClientOverviewSection({ summary, onNavigate, onOpenProje
               <EmptyState
                 icon="bi-buildings"
                 title="No active projects yet"
-                description="Discover organizations and submit a project request or accept a received proposal to begin."
-                action={<button type="button" className="btn pf-btn-primary btn-sm" onClick={() => onNavigate('organizations')}>Discover Organizations</button>}
+                description="Submit a project request or accept a received proposal to start collaborating."
+                action={<button type="button" className="btn pf-btn-primary btn-sm" onClick={() => onNavigate('requests')}>Submit Project Request</button>}
               />
             ) : (
               <div className="d-flex flex-column gap-3">

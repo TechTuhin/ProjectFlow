@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ResponsiveContainer, BarChart, Bar, LineChart, Line, CartesianGrid, XAxis, YAxis, Tooltip } from 'recharts';
 import { EmptyState, PriorityBadge, StatusBadge } from '../../components/UiBits';
+import SuperAdminMemberProfileModal from './SuperAdminMemberProfileModal';
 import { formatDate, formatDateTime } from '../../utils/formatters';
 
 function exportCsv(filename, headers, rows) {
@@ -15,9 +16,23 @@ function exportCsv(filename, headers, rows) {
   URL.revokeObjectURL(url);
 }
 
-export function SuperAdminUsersSection({ users, onToggleUser, onViewUser, selectedUser, onCloseUser }) {
+export function SuperAdminUsersSection({ users, onToggleUser, onDeleteUser }) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [modalMember, setModalMember] = useState(null);
+  const [confirmDeleteUser, setConfirmDeleteUser] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const handleConfirmDelete = async () => {
+    if (!confirmDeleteUser || !onDeleteUser) return;
+    setDeleting(true);
+    try {
+      await onDeleteUser(confirmDeleteUser);
+      setConfirmDeleteUser(null);
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -49,28 +64,90 @@ export function SuperAdminUsersSection({ users, onToggleUser, onViewUser, select
         </div>
       </div>
 
+      {confirmDeleteUser && (
+        <div
+          className="d-flex flex-wrap justify-content-between align-items-center gap-2 p-2 px-3 mb-3 rounded-3 small"
+          style={{ background: 'rgba(220, 38, 38, 0.08)', border: '1px solid rgba(220, 38, 38, 0.25)' }}
+          role="alert"
+        >
+          <span>
+            Permanently delete <strong>{confirmDeleteUser.fullName}</strong> (<code>{confirmDeleteUser.email}</code>) from ProjectFlow? This removes their registration, memberships, and active sessions.
+          </span>
+          <div className="d-flex gap-2">
+            <button
+              type="button"
+              className="btn pf-btn-ghost btn-sm px-2"
+              disabled={deleting}
+              onClick={() => setConfirmDeleteUser(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm px-3"
+              disabled={deleting}
+              onClick={handleConfirmDelete}
+            >
+              {deleting ? 'Deleting...' : 'Confirm Delete'}
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="table-responsive">
         <table className="table table-hover align-middle small mb-0">
           <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th className="text-end">Actions</th></tr></thead>
           <tbody>
             {filtered.map((u) => (
-              <tr key={u.id}>
+              <tr
+                key={u.id}
+                style={{ cursor: 'pointer' }}
+                onClick={() => setModalMember({ userId: u.id, fullName: u.fullName, role: u.role })}
+              >
                 <td className="fw-semibold">{u.fullName}</td>
                 <td className="text-muted">{u.email}</td>
                 <td><span className="pf-pill-muted">{String(u.role || '').replace(/_/g, ' ')}</span></td>
-                <td><StatusBadge value={u.active ? 'ACTIVE' : 'DISABLED'} /></td>
+                <td>
+                  <span className={u.active ? 'pf-pill-gold' : 'pf-pill-danger'}>
+                    {u.active ? 'ACTIVE' : 'INACTIVE'}
+                  </span>
+                </td>
                 <td className="text-end text-nowrap">
-                  <button type="button" className="btn pf-btn-ghost btn-sm py-1 px-2 me-1" style={{ fontSize: '0.72rem' }} onClick={() => onViewUser(u.id)}>
+                  <button
+                    type="button"
+                    className="btn pf-btn-ghost btn-sm py-1 px-2 me-1"
+                    style={{ fontSize: '0.72rem' }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setModalMember({ userId: u.id, fullName: u.fullName, role: u.role });
+                    }}
+                  >
                     Profile
                   </button>
                   <button
                     type="button"
                     className={`btn btn-sm py-1 px-2 ${u.active ? 'pf-btn-ghost' : 'pf-btn-primary'}`}
                     style={{ fontSize: '0.72rem' }}
-                    onClick={() => onToggleUser(u)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleUser(u);
+                    }}
                   >
                     {u.active ? 'Suspend' : 'Reactivate'}
                   </button>
+                  {onDeleteUser && u.role !== 'SUPER_ADMIN' && (
+                    <button
+                      type="button"
+                      className="btn pf-btn-ghost btn-sm py-1 px-2 ms-1 text-danger"
+                      style={{ fontSize: '0.72rem' }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setConfirmDeleteUser(u);
+                      }}
+                    >
+                      <i className="bi bi-trash3 me-1" /> Delete
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}
@@ -81,47 +158,12 @@ export function SuperAdminUsersSection({ users, onToggleUser, onViewUser, select
         </table>
       </div>
 
-      {selectedUser && (
-        <div
-          className="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center p-3"
-          style={{ background: 'rgba(12,13,14,0.65)', zIndex: 1080 }}
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="pf-card w-100 p-4" style={{ maxWidth: 480, borderTop: '3px solid var(--pf-gold)' }}>
-            <div className="d-flex justify-content-between align-items-start mb-3">
-              <div>
-                <h6 className="fw-bold mb-0">{selectedUser.fullName}</h6>
-                <div className="small text-muted">{selectedUser.email}</div>
-              </div>
-              <button type="button" className="btn-close" aria-label="Close" onClick={onCloseUser} />
-            </div>
-            <div className="row g-2 small mb-3">
-              <div className="col-6"><span className="text-muted">Role:</span> <strong>{String(selectedUser.role || '').replace(/_/g, ' ')}</strong></div>
-              <div className="col-6"><span className="text-muted">Status:</span> <StatusBadge value={selectedUser.active ? 'ACTIVE' : 'DISABLED'} /></div>
-              <div className="col-6"><span className="text-muted">Auth Provider:</span> <strong>{selectedUser.authProvider}</strong></div>
-              <div className="col-6"><span className="text-muted">Email Verified:</span> <strong>{selectedUser.emailVerified ? 'Yes' : 'No'}</strong></div>
-              <div className="col-6"><span className="text-muted">Department:</span> <strong>{selectedUser.department || '—'}</strong></div>
-              <div className="col-6"><span className="text-muted">Last Login:</span> <strong>{selectedUser.lastLoginAt ? formatDateTime(selectedUser.lastLoginAt) : '—'}</strong></div>
-            </div>
-            <div className="fw-semibold small mb-1">Organization Memberships ({(selectedUser.memberships || []).length})</div>
-            {(selectedUser.memberships || []).length === 0 ? (
-              <p className="small text-muted mb-3">No organization memberships.</p>
-            ) : (
-              <div className="d-flex flex-column gap-1 mb-3">
-                {selectedUser.memberships.map((m) => (
-                  <div key={m.organizationId} className="d-flex justify-content-between align-items-center p-2 rounded-2 small" style={{ background: 'var(--pf-surface-muted)' }}>
-                    <strong>{m.organizationName}</strong>
-                    <span className="pf-pill-gold">{String(m.role || '').replace(/_/g, ' ')}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className="text-end">
-              <button type="button" className="btn pf-btn-primary btn-sm px-3" onClick={onCloseUser}>Close</button>
-            </div>
-          </div>
-        </div>
+      {modalMember && (
+        <SuperAdminMemberProfileModal
+          member={modalMember}
+          orgName={null}
+          onClose={() => setModalMember(null)}
+        />
       )}
     </div>
   );
@@ -434,6 +476,62 @@ export function SuperAdminAuditLogsSection({ logs, onClearLogs }) {
   );
 }
 
+export function SuperAdminClientApprovalsSection({ approvals, onApprove, onReject }) {
+  const [notes, setNotes] = useState({});
+  return (
+    <div className="pf-card p-3">
+      <div className="mb-3">
+        <h6 className="fw-bold mb-0">Client Access Approvals ({(approvals || []).length})</h6>
+        <p className="small text-muted mb-0">First-time Super Admin approval required before self-registered clients can connect with organizations.</p>
+      </div>
+      {(approvals || []).length === 0 ? (
+        <EmptyState icon="bi-person-check" title="No client approval records" description="Newly registered Client Portal accounts will appear here for approval." />
+      ) : (
+        <div className="table-responsive">
+          <table className="table table-hover align-middle small mb-0">
+            <thead><tr><th>Client</th><th>Company</th><th>Country</th><th>Connected Orgs</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody>
+              {approvals.map((c) => (
+                <tr key={c.id}>
+                  <td>
+                    <div className="fw-semibold">{c.fullName}</div>
+                    <div className="text-muted" style={{ fontSize: '0.7rem' }}>{c.email}</div>
+                  </td>
+                  <td className="text-muted">{c.companyName || '—'}</td>
+                  <td className="text-muted">{c.country || '—'}</td>
+                  <td className="pf-tabular">{c.connectedOrgCount ?? 0}</td>
+                  <td><StatusBadge value={c.approvalStatus} /></td>
+                  <td style={{ minWidth: 250 }}>
+                    <div className="d-flex gap-1 align-items-center">
+                      <input
+                        className="form-control form-control-sm"
+                        style={{ width: 115 }}
+                        placeholder="Note"
+                        value={notes[c.id] || ''}
+                        onChange={(e) => setNotes((p) => ({ ...p, [c.id]: e.target.value }))}
+                      />
+                      {c.approvalStatus !== 'APPROVED' && (
+                        <button type="button" className="btn pf-btn-primary btn-sm" onClick={() => onApprove(c.id, notes[c.id] || '')}>
+                          Approve
+                        </button>
+                      )}
+                      {c.approvalStatus !== 'REJECTED' && (
+                        <button type="button" className="btn pf-btn-ghost btn-sm text-danger" onClick={() => onReject(c.id, notes[c.id] || '')}>
+                          Reject
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function SuperAdminSettingsSection({ settings, onSave }) {
   const [form, setForm] = useState({
     maintenanceMode: Boolean(settings?.maintenanceMode),
@@ -442,6 +540,16 @@ export function SuperAdminSettingsSection({ settings, onSave }) {
     platformSupportEmail: settings?.platformSupportEmail || '',
   });
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!settings) return;
+    setForm({
+      maintenanceMode: Boolean(settings.maintenanceMode),
+      allowPublicRegistration: settings.allowPublicRegistration !== false,
+      requireEmailVerification: settings.requireEmailVerification !== false,
+      platformSupportEmail: settings.platformSupportEmail || '',
+    });
+  }, [settings]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -459,6 +567,16 @@ export function SuperAdminSettingsSection({ settings, onSave }) {
         <form className="pf-card p-3" onSubmit={handleSubmit}>
           <h6 className="fw-bold mb-1">Platform Configuration</h6>
           <p className="small text-muted mb-3">All changes are recorded in the global audit log.</p>
+
+          {form.maintenanceMode && (
+            <div
+              className="p-2 px-3 rounded-3 small mb-3"
+              style={{ background: 'rgba(201,154,46,0.12)', border: '1px solid rgba(201,154,46,0.4)' }}
+            >
+              <i className="bi bi-exclamation-triangle me-1" style={{ color: 'var(--pf-gold-text)' }} />
+              <strong>Maintenance Mode enabled:</strong> Only Super Admin accounts can access ProjectFlow; all other users see the maintenance screen (HTTP 503).
+            </div>
+          )}
 
           <div className="form-check form-switch mb-2">
             <input id="ss-maint" type="checkbox" className="form-check-input" checked={form.maintenanceMode} onChange={(e) => setForm((f) => ({ ...f, maintenanceMode: e.target.checked }))} />
